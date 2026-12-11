@@ -1,6 +1,21 @@
 <!DOCTYPE html>
 
-<html class="light" data-insighthub-build="V29.4.0-workspace" data-theme="editorial-studio" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><title>InsightHub · Commercial Intelligence</title><script id="insighthub-performance-kernel">
+<html class="light" data-ih-starting data-insighthub-build="V29.4.0-workspace" data-theme="editorial-studio" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><title>InsightHub · Commercial Intelligence</title><style id="ih-startup-style">
+/* Cover streamed HTML until its theme and layered landing artwork are ready. */
+html[data-ih-starting]::before {
+  content:"Loading InsightHub\2026 ";
+  position:fixed;
+  inset:0;
+  z-index:2147483647;
+  display:grid;
+  place-items:center;
+  background:linear-gradient(#ffcc00,#ffcc00) top / 100% 6px no-repeat #fff;
+  color:#181818;
+  font:600 14px/1.4 system-ui,sans-serif;
+}
+</style>
+<noscript><style>html[data-ih-starting]::before {content:"Enable JavaScript to open InsightHub."}</style></noscript>
+<script id="insighthub-performance-kernel">
 document.documentElement.classList.remove("dark");document.documentElement.classList.add("light");document.documentElement.style.colorScheme="light";
 
 /* InsightHub safe performance kernel: execution architecture only; no business calculations changed. */
@@ -3478,7 +3493,7 @@ body.ih-clean-ready #ws-contents #productContentPeriodLabel {
   outline-offset:2px;
 }
 </style>
-</head><body class="bg-gray-100 text-gray-900 dark:bg-dark_bg dark:text-gray-100 min-h-screen ih-editorial ih-studio-rebuilt"><a class="ih-skip-link" href="#main-content">Skip to main content</a><div aria-labelledby="accountLookupModal-title" aria-modal="true" class="hidden fixed inset-0 z-[100] overflow-hidden flex flex-col bg-gray-100 dark:bg-dark_bg" data-component="account-lookup" id="accountLookupModal" role="dialog"><header class="bg-dhl-yellow shadow-md py-3 px-6 flex justify-between items-center border-b-4 border-[#0046AD] flex-shrink-0"><div><h2 class="text-xl font-bold text-black" id="accountLookupModal-title">Customer Account Lookup</h2><p class="text-xs text-black/70 mt-0.5" id="accountLookupScope">OB, IB, and 3C account numbers based on uploaded shipment data.</p></div><div aria-label="Customer account lookup" class="flex items-center gap-2" role="search"><label class="visually-hidden" for="accountLookupSearch">Customer or account number</label><input class="w-[320px] max-w-[42vw] h-9 px-3 rounded-md border border-black/15 bg-white text-sm text-gray-800 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#0046AD]" id="accountLookupSearch" placeholder="Search customer or account number" type="search"/><button class="account-lookup-close-fix px-4 py-2 bg-black text-white text-sm font-bold rounded shadow transition hover:bg-gray-800" data-action="btn-close-account-lookup" id="btnCloseAccountLookup">
+</head><body inert class="bg-gray-100 text-gray-900 dark:bg-dark_bg dark:text-gray-100 min-h-screen ih-editorial ih-studio-rebuilt"><a class="ih-skip-link" href="#main-content">Skip to main content</a><div aria-labelledby="accountLookupModal-title" aria-modal="true" class="hidden fixed inset-0 z-[100] overflow-hidden flex flex-col bg-gray-100 dark:bg-dark_bg" data-component="account-lookup" id="accountLookupModal" role="dialog"><header class="bg-dhl-yellow shadow-md py-3 px-6 flex justify-between items-center border-b-4 border-[#0046AD] flex-shrink-0"><div><h2 class="text-xl font-bold text-black" id="accountLookupModal-title">Customer Account Lookup</h2><p class="text-xs text-black/70 mt-0.5" id="accountLookupScope">OB, IB, and 3C account numbers based on uploaded shipment data.</p></div><div aria-label="Customer account lookup" class="flex items-center gap-2" role="search"><label class="visually-hidden" for="accountLookupSearch">Customer or account number</label><input class="w-[320px] max-w-[42vw] h-9 px-3 rounded-md border border-black/15 bg-white text-sm text-gray-800 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#0046AD]" id="accountLookupSearch" placeholder="Search customer or account number" type="search"/><button class="account-lookup-close-fix px-4 py-2 bg-black text-white text-sm font-bold rounded shadow transition hover:bg-gray-800" data-action="btn-close-account-lookup" id="btnCloseAccountLookup">
                 Close
             </button></div></header><div class="p-6 flex-grow overflow-y-auto w-full"><div class="max-w-6xl mx-auto space-y-4"><div class="bg-white dark:bg-dark_panel p-4 rounded shadow border-l-4 border-[#0046AD]"><p class="text-sm text-gray-600 dark:text-gray-300">
                     Fast reference for customer account numbers captured in the shipment file. Product is limited to <strong>OB</strong>, <strong>IB</strong>, and <strong>3C</strong>. Repeated account numbers are merged per customer, and OB is suppressed whenever the same account is also found under IB or 3C.
@@ -12150,6 +12165,20 @@ html:not(.dark) #ihNextOverview [data-customer-review] {background:var(--hub-tin
   html body.ih-clean-ready #spatialTopDock button[aria-current="page"]::after {background:Highlight!important}
 }
 </style>
+<script id="ih-startup-ready">
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const artwork = Array.from(document.querySelectorAll('#ihVehicleMount img'), image => image.decode());
+    artwork.push(document.fonts.load('700 24px "Space Grotesk"'), document.fonts.load('400 24px "Space Grotesk"'));
+    await Promise.allSettled(artwork);
+  } finally {
+    document.documentElement.removeAttribute('data-ih-starting');
+    document.body.inert = false;
+    const landing = document.getElementById('ihwWelcome');
+    if (landing && !landing.classList.contains('ihw-gone')) landing.focus({preventScroll:true});
+  }
+}, {once:true});
+</script>
 </body><!-- Third-party notices
 Tailwind CSS 3.4.17
 MIT License
