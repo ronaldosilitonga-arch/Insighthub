@@ -8914,11 +8914,7 @@ function reviewSlides(model,selectedSlides,meeting,metrics){
   const weightRows=items=>items.map(row=>[row.label,...row.months,row.kg]);
   const showNetwork=direction=>{
     const {lanes,transit,hasPickup}=network[direction];
-    const hasRegion=hasPickup&&(Object.keys(regions[direction]).length||Object.keys(priorRegions?.[direction]||{}).length);
-    const map=hasRegion?widgetRegionalMap(regions,
-      {mode:'review',current:{start,end,known:true},lastMonth:{known:false}},priorRegions,[direction])
-      .replaceAll('ih-map-'+direction+'-','ih-review-map-'+direction+'-')
-      .replaceAll('YTD / prior YTD','Current / comparison').replaceAll('prior YTD','comparison period').replaceAll(' LY</text>',' Prev</text>'):
+    const map=hasPickup&&regions[direction].size?geoPanel(direction,regions[direction],priorRegions?.[direction]):
       '<p class="ih-review-empty">No regional pickup weight for this direction.</p>';
     return '<div class="ih-review-direction"><div class="ih-review-map">'+map+'</div><section class="ih-review-transit">'+
       '<h3>Transit performance</h3><p class="ih-review-context">Top 5 lanes by delivered shipments</p>'+
@@ -9074,6 +9070,15 @@ async function printReviewDeck(deck,button){
   status.textContent='';
   const slides=[...deck.children].map(slide=>{
     const copy=slide.cloneNode(true);
+    const livePanel=slide.querySelector('[data-ih-geo-dir]');
+    if(livePanel&&geoPanels.has(livePanel)){
+      const {dir,groups,before}=geoPanels.get(livePanel);
+      copy.querySelector('.ih-review-map').innerHTML=geoPanel(dir,groups,before);
+      copy.querySelectorAll('[data-map-region]').forEach(b=>{
+        const row=document.createElement('div');row.className=b.className;row.innerHTML=b.innerHTML;b.replaceWith(row);
+      });
+      copy.querySelector('.geo-note span:last-child')?.remove();
+    }
     copy.hidden=false;
     copy.querySelectorAll('[inert]').forEach(element=>element.removeAttribute('inert'));
     copy.querySelectorAll('[data-review-appendix],button').forEach(element=>element.remove());
@@ -9317,7 +9322,7 @@ function openCustomerReview(trigger){
     const slides=reviewSlides(model,keys,{action:data.get('action').trim(),owner:data.get('owner').trim(),due:data.get('due')},metrics);
     if(!slides.length){error.textContent='The selected slides have no activity for this period. Choose another slide or period.';return;}
     error.textContent='';
-    deck.innerHTML=slides.join('');
+    deck.innerHTML=slides.join('');bindGeo(deck,model.regions,model.priorRegions);
     chapters=[...deck.children].map(slide=>slide.dataset.reviewChapter);
     jump.innerHTML=chapters.map((chapter,i)=>'<button type="button" data-review-jump="'+i+'">'+esc(chapter)+'</button>').join('');
     index=-1;
@@ -9935,7 +9940,7 @@ const geoShapes={"ZW":["SB","M31.29,22.4L29.36,22.19L29.03,21.8L28.01,21.55L27.6
 const geoNames=new Intl.DisplayNames(['en'],{type:'region'});
 const geoRegions={AM:'Americas',EU:'Europe',ME:'Middle East',SB:'Africa',CN:'China',AC:'Asia Pacific excl. China',Other:'Unassigned region'};
 const geoAliases={UK:'GB',EL:'GR'};
-let geoMapState;
+
 
 function geoName(code){
   if(code==='Unknown')return 'Country not supplied';
@@ -9975,100 +9980,110 @@ function widgetRegionHeat(rows){
 const geoTotal=map=>[...map.values()].reduce((sum,kg)=>sum+kg,0);
 const geoPct=(value,total)=>total?(100*value/total).toFixed(1)+'%':'—';
 const geoWeight=kg=>number(kg)+' kg';
-function geoCountryMap(groups,region){
+const worldBox=[-180,-84,360,156];
+const geoPanels=new WeakMap();
+function geoView(groups,region){
   const active=new Map();
-  for(const [code,countries] of groups){
-    if(region&&code!==region)continue;
-    for(const [country,kg] of countries){
-      const previous=active.get(country);
-      if(!previous||kg>previous.kg)active.set(country,{region:code,kg});
+  for(const [r,items] of groups){
+    if(region&&r!==region)continue;
+    for(const [c,kg] of items)if(geoShapes[c]&&(!active.has(c)||active.get(c).kg<kg))active.set(c,{r,kg});
+  }
+  const ranked=[...active].sort((a,b)=>b[1].kg-a[1].kg);
+  let box=worldBox;
+  if(region&&ranked.length){
+    const x=[],y=[];
+    for(const [c] of ranked){
+      const [,,cx,cy]=geoShapes[c];
+      const [dx,dy]=({CN:[37,21],US:[35,17],AU:[24,19],BR:[24,24],CA:[46,28],RU:[85,26],IN:[20,18],JP:[12,11],ID:[28,10],NZ:[9,12],AR:[13,22],CL:[10,24],MX:[19,13]})[c]||[8,8];
+      x.push(cx-dx,cx+dx);y.push(cy-dy,cy+dy);
     }
+    const w=Math.max(...x)-Math.min(...x),h=Math.max(...y)-Math.min(...y);
+    box=[Math.min(...x),Math.min(...y),w,h];
   }
-  const locations=[...active.keys()].map(code=>geoShapes[code]).filter(Boolean);
-  const max=Math.max(1,...[...active.values()].map(row=>row.kg));
-  let bounds=[-180,-84,360,156];
-  if(region&&locations.length){
-    const xx=locations.map(shape=>shape[2]),yy=locations.map(shape=>shape[3]);
-    const rangeX=Math.max(...xx)-Math.min(...xx),rangeY=Math.max(...yy)-Math.min(...yy);
-    const width=Math.max(26,rangeX+22,(rangeY+18)*1.4),height=Math.max(20,rangeY+18,width*.56);
-    bounds=[(Math.min(...xx)+Math.max(...xx)-width)/2,(Math.min(...yy)+Math.max(...yy)-height)/2,width,height];
-  }
-  const shapes=Object.entries(geoShapes).map(([code,shape])=>{
-    const point=active.get(code);
-    const focus=point?' class="ih-geo-active" style="--geo-alpha:'+(.35+.60*Math.sqrt(point.kg/max)).toFixed(2)+'"':'';
-    const click=point&&!region?' data-ih-geo-region="'+point.region+'"':'';
-    return '<path d="'+shape[1]+'"'+focus+click+(point?'><title>'+esc(geoName(code)+' · '+geoWeight(point.kg))+'</title></path>':'/>');
-  }).join('');
-  const placed=[...active].filter(([code])=>geoShapes[code]).sort((a,b)=>b[1].kg-a[1].kg);
-  const total=region?geoTotal(groups.get(region)):0;
-  const dots=placed.map(([code,point])=>{
-    const [, ,x,y]=geoShapes[code];
-    const click=!region?' data-ih-geo-region="'+point.region+'"':'';
-    return '<circle cx="'+x+'" cy="'+y+'" r="'+Math.max(.38,bounds[2]*(region?.009:.004))+'"'+click+'><title>'+
-      esc(geoName(code)+' · '+geoWeight(point.kg)+(region?' · '+geoPct(point.kg,total):''))+'</title></circle>';
-  }).join('');
-  const labels=[];
-  if(region){
-    const size=bounds[2]*.025;
-    for(const [code,point] of placed){
-      const [, ,x,y]=geoShapes[code];
-      if(labels.length===4)break;
-      if(labels.some(label=>Math.hypot(label.x-x,label.y-y)<size*4.6))continue;
-      labels.push({x,y,markup:'<text x="'+x+'" y="'+(y-size*1.05)+'" font-size="'+size+'">'+code+' '+geoPct(point.kg,total)+'</text>'});
+  const unit=Math.max(box[2]/400,box[3]/164),labels=[];
+  const markers=ranked.map(([c,{r,kg}])=>{
+    const [,,x,y]=geoShapes[c],share=geoPct(kg,geoTotal(groups.get(r)));
+    if(region&&labels.length<6&&!labels.some(p=>Math.abs(x-p.x)<unit*68&&Math.abs(y-p.y)<unit*19)){
+      labels.push({x,y,html:'<text x="'+x+'" y="'+(y-unit*6)+'" style="font:700 '+(unit*11)+'px system-ui;fill:#143042;stroke:#f6fafb;stroke-width:3px">'+c+' '+share+'</text>'});
     }
-  }
-  return '<svg class="ih-geo-map" viewBox="'+bounds.join(' ')+'" role="img" aria-label="'+
-    esc(region?'Map of shipment countries in '+geoRegions[region]:'World map highlighting countries in this extract')+'">'+shapes+dots+labels.map(label=>label.markup).join('')+'</svg>';
+    return '<circle cx="'+x+'" cy="'+y+'" r="'+unit*2.3+'" '+(region?'':'data-ih-geo-region="'+r+'"')+'><title>'+esc(geoName(c)+' · '+geoWeight(kg)+' · '+share+' of '+geoRegions[r])+'</title></circle>';
+  }).join('')+labels.map(p=>p.html).join('');
+  return {box,markers,active,max:ranked[0]?.[1].kg||1};
+}
+function geoFace(view,c,region){
+  const point=view.active.get(c);
+  return point?'class="ih-geo-active" style="--geo-alpha:'+(.4+.56*Math.sqrt(point.kg/view.max)).toFixed(2)+'" '+(region?'':'data-ih-geo-region="'+point.r+'"'):'';
+}
+function geoLegend(dir,groups,prior,r){
+  const title=dir==='IB'?'Import origins':'Export destinations';
+  const rows=r?[...groups.get(r)]:[...groups].map(([code,m])=>[code,geoTotal(m)]);
+  const total=geoTotal(new Map(rows)),prev=prior?[...prior.values()].reduce((s,m)=>s+geoTotal(m),0):0;
+  const caption=(r?'<button type="button" class="geo-reset">← Regions</button><span>'+geoRegions[r]+'</span>':'<span>'+title+'</span>')+
+    '<small>'+(r?title+' · ':'')+esc(geoWeight(total))+'</small>';
+  const sorted=rows.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  const note=r?'Share of '+geoRegions[r]+' pickup weight':prev?'Regional share · current / comparison':'Regional share of pickup weight';
+  const list=sorted.map(([code,kg])=>{
+    const name=r?geoName(code):geoRegions[code];
+    const text='<span>'+esc(name)+'</span><strong>'+geoPct(kg,total)+(!r&&prev?' / '+geoPct(geoTotal(prior.get(code)||new Map()),prev):'')+'</strong>';
+    return r?'<div class="ih-map-region geo-country" title="'+esc(name)+'"><span>'+esc(name)+'</span><small>'+esc(geoWeight(kg))+'</small><strong>'+geoPct(kg,total)+'</strong></div>':
+      '<button type="button" class="ih-map-region" data-map-region="'+code+'">'+text+'</button>';
+  }).join('');
+  const legend=total?'<div class="geo-note"><span>'+esc(note)+'</span><span>'+(r?rows.length+(rows.length===1?' country':' countries'):'Select a region')+'</span></div>'+
+    '<div class="ih-map-regions" '+(r?'tabindex="0" role="region" aria-label="Countries by pickup weight"':'')+'>'+list+'</div>':'<p class="v28-unit">No pickup weight in this direction.</p>';
+  return {caption,legend};
+}
+function geoPanel(dir,groups,prior){
+  const view=geoView(groups),{caption,legend}=geoLegend(dir,groups,prior);
+  const paths=Object.entries(geoShapes).map(([c,shape])=>'<path data-iso="'+c+'" d="'+shape[1]+'" '+geoFace(view,c)+'><title>'+esc(geoName(c))+'</title></path>').join('');
+  return '<figure class="ih-map-panel ih-map-'+dir.toLowerCase()+'" data-ih-geo-dir="'+dir+'"><figcaption aria-live="polite">'+caption+
+    '</figcaption><svg class="ih-geo-map" viewBox="'+worldBox.join(' ')+'" role="img" aria-label="World pickup weight">'+paths+'<g>'+view.markers+'</g></svg><div class="geo-key">'+legend+'</div></figure>';
+}
+function bindGeo(root,data,prior){
+  root.querySelectorAll('[data-ih-geo-dir]').forEach(panel=>{
+    const dir=panel.dataset.ihGeoDir,groups=data[dir],before=prior?.[dir];
+    const state={groups,before,dir};geoPanels.set(panel,state);
+    panel.onclick=e=>{
+      const trigger=e.target.closest('[data-ih-geo-region],[data-map-region],.geo-reset');
+      if(!trigger)return;
+      const r=trigger.dataset.ihGeoRegion||trigger.dataset.mapRegion||null;
+      const restore=state.selected;state.selected=r;
+      const svg=panel.querySelector('svg'),view=geoView(groups,r);
+      const {caption,legend}=geoLegend(dir,groups,before,r);
+      panel.querySelector('figcaption').innerHTML=caption;
+      panel.querySelector('.geo-key').innerHTML=legend;
+      const list=panel.querySelector('.ih-map-regions');
+      if(r&&list.scrollHeight>list.clientHeight+1)panel.querySelector('.geo-note span:last-child').append(' · Scroll ↓');
+      panel.querySelector(r?'.geo-reset':'[data-map-region="'+restore+'"]')?.focus({preventScroll:true});
+      svg.setAttribute('aria-label',r?'Pickup weight by country in '+geoRegions[r]:'World pickup weight');
+      for(const path of svg.querySelectorAll('path')){
+        const c=path.dataset.iso,point=view.active.get(c);
+        path.classList.toggle('ih-geo-active',!!point);
+        path.removeAttribute('data-ih-geo-region');
+        if(point){
+          path.style.setProperty('--geo-alpha',.4+.56*Math.sqrt(point.kg/view.max));
+          if(!r)path.dataset.ihGeoRegion=point.r;
+        }
+      }
+      const g=svg.querySelector('g');g.innerHTML=view.markers;
+      cancelAnimationFrame(state.frame);
+      const from=svg.getAttribute('viewBox').split(' ').map(Number),start=performance.now();
+      function draw(t){
+        const p=Math.min(1,Math.max(0,(t-start)/540)),v=p*p*(3-2*p);
+        svg.setAttribute('viewBox',(p===1?view.box:from.map((x,i)=>x+(view.box[i]-x)*v)).join(' '));
+        g.style.opacity=Math.max(0,(p-.62)/.38);
+        if(p<1&&panel.isConnected)state.frame=requestAnimationFrame(draw);
+      }
+      draw(matchMedia('(prefers-reduced-motion: reduce)').matches?start+600:start);
+    };
+  });
 }
 function paintRegionalMap(root,data,pickup,priorData=null){
-  geoMapState={data,pickup,priorData};
-  if(!pickup?.current.known){
-    root.innerHTML='<p class="v28-empty">Pickup coverage is unavailable for this map.</p>';
-    return;
-  }
-  const headings={IB:'Import origins',OB:'Export destinations'};
+  if(!pickup?.current.known){root.innerHTML='<p class="v28-empty">Pickup coverage is unavailable for this map.</p>';return;}
   root.innerHTML='<p class="v28-unit">'+esc(widgetRange(pickup.current.start,pickup.current.end))+
-    ' · Share of pickup weight by direction</p><div class="ih-map-panels">'+['IB','OB'].map(direction=>{
-      const regions=data[direction],prior=priorData?.[direction];
-      const totals=[...regions].map(([region,countries])=>[region,geoTotal(countries)]).sort((a,b)=>b[1]-a[1]);
-      const total=totals.reduce((sum,[,kg])=>sum+kg,0),priorTotal=prior?[...prior.values()].reduce((s,map)=>s+geoTotal(map),0):0;
-      return '<figure class="ih-map-panel '+(direction==='IB'?'ih-map-ib':'ih-map-ob')+'" data-ih-geo-dir="'+direction+'"><figcaption><span>'+headings[direction]+
-        '</span><small>'+esc(geoWeight(total))+'</small></figcaption>'+geoCountryMap(regions)+
-        (totals.length?'<div class="ih-map-regions">'+totals.map(([region,kg])=>
-          '<button type="button" class="ih-map-region" data-map-region="'+region+'" aria-haspopup="dialog"><span>'+geoRegions[region]+
-          '</span><strong>'+geoPct(kg,total)+(priorTotal?' / '+geoPct(geoTotal(prior.get(region)||new Map()),priorTotal):'')+'</strong></button>').join('')+
-          '</div>'+(priorTotal?'<p class="v28-unit">Share by region · current / prior comparison</p>':''):'<p class="v28-unit">No pickup weight in this direction.</p>')+'</figure>';
-    }).join('')+'</div><p class="ih-map-credit">Geography: Natural Earth. Active countries come from the loaded extract.</p>';
-  root.onclick=event=>{
-    const part=event.target.closest('[data-ih-geo-region]');
-    if(!part)return;
-    part.closest('[data-ih-geo-dir]').querySelector('[data-map-region="'+part.dataset.ihGeoRegion+'"]')?.click();
-  };
+   ' · Share of pickup weight by direction</p><div class="ih-map-panels">'+['IB','OB'].map(dir=>geoPanel(dir,data[dir],priorData?.[dir])).join('')+
+   '</div><p class="ih-map-credit">Geography: Natural Earth. Active countries come from the loaded extract.</p>';
+  bindGeo(root,data,priorData);
 }
-function selectMapRegion(button){
-  const {data,pickup}=geoMapState;
-  const direction=button.closest('[data-ih-geo-dir]').dataset.ihGeoDir,region=button.dataset.mapRegion;
-  const countries=data[direction].get(region),total=geoTotal(countries);
-  const ranked=[...countries].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
-  let dialog=q('ihGeoDetail');
-  if(!dialog){
-    dialog=document.createElement('dialog');
-    dialog.id='ihGeoDetail';dialog.className='ih-next-dialog';
-    dialog.setAttribute('aria-labelledby','ihGeoTitle');
-    dialog.addEventListener('cancel',event=>{event.preventDefault();closeModal(dialog.id);});
-    document.body.append(dialog);
-  }
-  dialog.innerHTML='<div class="ih-news-dialoghead"><div><p>'+esc(widgetRange(pickup.current.start,pickup.current.end))+
-    ' · '+(direction==='IB'?'Import origins':'Export destinations')+'</p><h2 id="ihGeoTitle">'+geoRegions[region]+
-    '</h2></div><button type="button" class="ih-next-secondary" data-next-close="ihGeoDetail">Back to regions</button></div>'+
-    '<div class="ih-geo-detail">'+geoCountryMap(data[direction],region)+'<p>'+esc(geoWeight(total))+
-    ' in this region</p><div class="ih-news-table" role="region" tabindex="0" aria-label="Country contribution"><table><thead><tr>'+
-    '<th scope="col">Country or territory</th><th scope="col">Pickup kg</th><th scope="col">Share of region</th></tr></thead><tbody>'+
-    ranked.map(([code,kg])=>'<tr><th scope="row">'+esc(geoName(code))+'</th><td>'+esc(number(kg))+'</td><td>'+geoPct(kg,total)+'</td></tr>').join('')+
-    '</tbody></table></div></div>';
-  modal(dialog.id,button);
-}
-
 function widgetRecoveryMarkup(data){
   if(!data.actions.length)return '<p class="v28-empty">'+esc(data.reason)+'</p>';
   const [lead,...others]=data.actions;
@@ -10690,7 +10705,7 @@ function boot(){if(!document.querySelector('.ih-clean-host')){setTimeout(boot,50
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-customer-review')){openCustomerReview(b);return;}if(b.hasAttribute('data-v28-revenue')){openRevenueWidget();return;}
  if(b.dataset.ihNews!==undefined){openNewsEvidence(Number(b.dataset.ihNews),b);return;}
  if(b.dataset.ihAlertRow!==undefined){openLaneAlert(Number(b.dataset.ihAlertRow),b);return;}
- if(b.dataset.mapRegion){selectMapRegion(b);return;}
+
  if(b.dataset.pickupCard){openPickupVariance(b.dataset.pickupCard);return;}
  if(b.dataset.v28Section){navigate(b.dataset.v28Section);return;}
  if(b.hasAttribute('data-trade-month')){openTradingSignal(b);return;}if(b.hasAttribute('data-next-filters')){modal('ihNextFilters',b);return;}if(b.hasAttribute('data-next-summary')){updateSummary();modal('ihNextImportSummary');}if(b.dataset.nextOriginal){q('mainMenuDropdown')?.classList.add('hidden');q(b.dataset.nextOriginal)?.click();}if(b.dataset.nextClose)closeModal(b.dataset.nextClose);if(b.hasAttribute('data-next-replace')){window.ihOpenImport?.();}if(b.hasAttribute('data-next-specs'))q('btnTogglePortfolioSpecs')?.click();if(b.dataset.nextNav)navigate(b.dataset.nextNav);if(b.hasAttribute('data-next-risk-customer')){const customer=q('filterCustomer');if(customer){customer.value=b.dataset.nextRiskCustomer;customer.dispatchEvent(new Event('change',{bubbles:true}));}navigate('alert');}if(b.matches('.ih-clean-nav-btn')){if(q('ihNextFilters')?.open)closeModal('ihNextFilters');schedule();}});
@@ -12925,16 +12940,34 @@ body.ih-clean-ready #ihNextOverview .ih-newshead p {color:#f0d789;font-size:11px
 .ih-geo-map circle {fill:currentColor;stroke:#fff;stroke-width:.65px;vector-effect:non-scaling-stroke}
 .ih-geo-map [data-ih-geo-region] {cursor:pointer}
 .ih-geo-map [data-ih-geo-region]:hover {fill-opacity:1;stroke:#262321}
-#ihGeoDetail {width:min(700px,calc(100% - 24px));max-height:86dvh;overflow:auto}
-#ihGeoDetail .ih-news-dialoghead {display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--edition-edge);gap:10px}
-#ihGeoDetail h2 {font:700 23px/1.1 var(--hub-display);margin:4px 0}
-#ihGeoDetail p {font-size:12px;color:var(--edition-muted)}
-.ih-geo-detail {padding:13px 16px 16px}
-.ih-geo-detail .ih-geo-map {aspect-ratio:1.8}
-.ih-geo-detail .ih-news-table {overflow:auto}
-.ih-geo-detail table {width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-.ih-geo-detail th,.ih-geo-detail td {border-bottom:1px solid var(--edition-edge);padding:8px;text-align:right}
-.ih-geo-detail th:first-child {text-align:left}
+.ih-map-panel .geo-reset{font:650 12px system-ui;color:inherit;background:none;border:none;cursor:pointer;padding:2px 5px 2px 0}
+.ih-map-panel .geo-reset:hover{text-decoration:underline}
+.ih-map-panel figcaption small{margin-left:auto}
+.geo-note{display:flex;justify-content:space-between;gap:6px;font:550 11px/1.25 system-ui;color:var(--muted);margin:6px 0 3px}
+:is(#ihNextOverview,#ihCustomerReview) .ih-map-panel .geo-key .ih-map-regions{margin:0;overflow:auto;max-height:128px;align-content:start;overscroll-behavior:contain}
+:is(#ihNextOverview,#ihCustomerReview) .ih-map-panel .geo-key .ih-map-region{border:0;border-bottom:1px solid var(--edge,#dbe3e6);border-radius:0;background:transparent;font-size:12px}
+:is(#ihNextOverview,#ihCustomerReview) .ih-map-panel .geo-key button:hover{color:var(--flow);background:color-mix(in srgb,var(--flow) 8%,transparent)}
+:is(#ihNextOverview,#ihCustomerReview) .ih-map-panel .geo-key .geo-country{cursor:default}
+.geo-country small{margin-left:auto;color:var(--muted);font-weight:450;font-size:11px;white-space:nowrap}
+.geo-country strong{min-width:49px;text-align:right}
+.geo-country span{overflow-wrap:anywhere}
+#ihCustomerReview .ih-review-direction .ih-map-panel svg{height:153px}
+#ihCustomerReview .ih-review-direction .ih-map-panel .geo-key .ih-map-regions{max-height:76px}
+#ihCustomerReview .ih-review-direction .ih-map-panel figcaption{font-size:16px;line-height:22px}
+#ihCustomerReview .ih-review-map .geo-key .ih-map-region{min-height:22px}
+#ihCustomerReview .ih-review-map .geo-key .geo-country span{white-space:normal}
+.ih-review-pdf #ihCustomerReview .ih-review-direction .ih-map-panel .geo-key .ih-map-regions{max-height:none;overflow:visible}
+@media(max-width:740px){#ihNextOverview .ih-map-panel .geo-key .ih-map-regions{grid-template-columns:1fr}}
+#ihNextOverview #ihTradeMap .ih-map-panel{position:relative;z-index:2}
+.geo-note{font-variant-emoji:text}
+#ihCustomerReview .ih-review-direction .ih-map-panel button.geo-reset{min-height:0;padding:0 6px 0 0;border:none;box-shadow:none;background:none;line-height:22px}
+#ihCustomerReview .ih-review-direction .ih-map-panel button.geo-reset:focus-visible{outline:2px solid currentColor}
+#ihCustomerReview .ih-review-direction .ih-map-panel .geo-key .ih-map-regions{column-gap:17px}
+#ihCustomerReview .ih-review-direction .ih-map-panel .geo-key .ih-map-region{font-size:13px}
+.ih-map-panel .ih-map-regions{scrollbar-width:thin;scrollbar-color:var(--flow) transparent}
+#ihNextOverview .ih-map-panel .geo-key .ih-map-regions:not([tabindex]){max-height:none}
+#ihCustomerReview .ih-review-direction .ih-map-panel .geo-key .ih-map-regions:not([tabindex]){max-height:none}
+#ihCustomerReview .ih-review-direction .ih-map-panel .geo-key .ih-map-regions:has(button:nth-child(7)){grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:740px) {
   #ihNextOverview .ih-news-has-briefs {grid-template-columns:1fr}
   #ihNextOverview .ih-news-edition > .ih-news-story {padding-right:0}
