@@ -9137,8 +9137,8 @@ function openCustomerReview(trigger){
       '<label>Due date <input type="date" name="due"></label>'+
       '<button type="submit" class="ih-review-primary">Preview deck</button><p class="ih-review-error" role="status"></p></form>'+
       '<div id="ihReviewPresentation" hidden><div class="ih-review-deck"></div><nav class="ih-review-nav" aria-label="Slide navigation">'+
-      '<button type="button" data-review-back>Previous</button><output aria-live="polite" class="visually-hidden"></output><div class="ih-review-jump" role="group" aria-label="Jump to slide"></div>'+
-      '<button type="button" data-review-next>Next</button><button type="button" data-review-full aria-pressed="false">Full screen</button>'+
+      '<button type="button" aria-label="Previous slide" title="Previous slide" data-review-back>←</button><span class="ih-review-count" aria-hidden="true"></span><output aria-live="polite" class="visually-hidden"></output><select class="ih-review-jump" aria-label="Jump to slide"></select>'+
+      '<button type="button" aria-label="Next slide" title="Next slide" data-review-next>→</button><button type="button" data-review-full aria-pressed="false">Full screen</button>'+
       '<button type="button" data-review-pdf>Save to PDF</button><span class="visually-hidden" role="status" data-review-pdf-status></span>'+
       '<button type="button" data-review-edit>Edit review</button></nav></div>';
     document.body.appendChild(dialog);
@@ -9274,10 +9274,9 @@ function openCustomerReview(trigger){
     deck.dataset.direction=destination<index?'back':'forward';
     index=destination;
     [...deck.children].forEach((slide,i)=>{slide.hidden=i!==index;});
-    [...jump.children].forEach((button,i)=>{
-      if(i===index)button.setAttribute('aria-current','step');
-      else button.removeAttribute('aria-current');
-    });
+    jump.selectedIndex=index;
+    nav.querySelector('.ih-review-count').textContent=String(index+1).padStart(2,'0')+' / '+String(chapters.length).padStart(2,'0');
+    nav.style.setProperty('--chapter-progress',100*(index+1)/chapters.length+'%');
     nav.querySelector('output').textContent='Slide '+(index+1)+' of '+chapters.length+' · '+chapters[index];
     nav.querySelector('[data-review-back]').disabled=index===0;
     nav.querySelector('[data-review-next]').disabled=index===chapters.length-1;
@@ -9324,7 +9323,8 @@ function openCustomerReview(trigger){
     error.textContent='';
     deck.innerHTML=slides.join('');bindGeo(deck,model.regions,model.priorRegions);
     chapters=[...deck.children].map(slide=>slide.dataset.reviewChapter);
-    jump.innerHTML=chapters.map((chapter,i)=>'<button type="button" data-review-jump="'+i+'">'+esc(chapter)+'</button>').join('');
+    jump.replaceChildren(...chapters.map((chapter,i)=>new Option(chapter,String(i))));
+    jump.onchange=()=>showSlide(jump.selectedIndex);
     index=-1;
     form.hidden=true;host.hidden=false;showSlide(0);
   };
@@ -9336,7 +9336,7 @@ function openCustomerReview(trigger){
     if(b.hasAttribute('data-review-next'))showSlide(index+1);
     if(b.hasAttribute('data-review-edit'))edit();
     if(b.hasAttribute('data-review-pdf'))void printReviewDeck(deck,b);
-    if(b.dataset.reviewJump!==undefined)showSlide(Number(b.dataset.reviewJump));
+
     if(b.dataset.reviewMetric){
       const slide=deck.children[index],metric=b.dataset.reviewMetric;
       slide.querySelectorAll('[data-review-metric]').forEach(button=>{
@@ -9362,7 +9362,7 @@ function openCustomerReview(trigger){
     if(b.hasAttribute('data-review-dismiss'))closeDetails();
   };
   dialog.onkeydown=event=>{
-    if(host.hidden||event.altKey||event.ctrlKey||event.metaKey)return;
+    if(host.hidden||event.target===jump||event.altKey||event.ctrlKey||event.metaKey)return;
     if(event.key==='Escape'&&closeDetails()){
       event.preventDefault();
       return;
@@ -13045,7 +13045,105 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 }, {once:true});
 </script>
-</body><!-- Third-party notices
+<style id="ih-folio">/* Navigation and chart tools */
+html body.ih-clean-ready #spatialTopDock .v26-tabs button,
+html body.ih-clean-ready #spatialTopDock .ih-nav-actions button {
+ background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important;
+}
+html body.ih-clean-ready #spatialTopDock .v26-tabs button{position:relative;font-weight:550!important}
+html body.ih-clean-ready #spatialTopDock .v26-tabs button[aria-current=page]{color:#671019!important;font-weight:750!important}
+html body.ih-clean-ready #spatialTopDock .v26-tabs button:after{
+ content:"";display:block!important;position:absolute;inset:auto 12px 3px;height:2px;width:auto;background:#95141d;transform:scaleX(0);transition:transform .2s ease
+}
+html body.ih-clean-ready #spatialTopDock .v26-tabs button:is(:hover,[aria-current=page]):after{transform:scaleX(1);opacity:1}
+html body.ih-clean-ready #spatialTopDock .ih-nav-actions button:hover{color:#7c1320!important}
+html body.ih-clean-ready.ih-next-ready.ih-editorial.ih-studio-rebuilt :is(.ih-workspace-title,#ihNextOverview .studio-page-head h1){
+ font:650 clamp(28px,2.65vw,43px)/1.12 var(--hub-display)!important;letter-spacing:-.053em!important;
+}
+html body.ih-clean-ready.ih-next-ready #ihNextOverview .v28-widget,
+html body.ih-clean-ready.ih-next-ready .ih-clean-host .ih-workspace-grid .bg-white:not(.tabulator-cell){
+ border-radius:11px!important;border:1px solid #deded9!important;box-shadow:none!important
+}
+html:not(.dark) body.ih-clean-ready.ih-next-ready #ihNextOverview .v28-widget:not(.v28-revenue),
+html:not(.dark) body.ih-clean-ready.ih-next-ready .ih-clean-host .ih-workspace-grid .bg-white:not(.tabulator-cell){background:#fff!important}
+html body.ih-clean-ready.ih-next-ready #ihNextOverview .v28-widget.v28-revenue{background:linear-gradient(118deg,#20211f,#33322b)!important;border-color:#302f2b!important}
+html body.ih-clean-ready.ih-next-ready #ihNextOverview .ih-map-panel{border:0!important;padding:5px 0;background:none}
+#ihNextOverview #ihTradeMap .ih-map-panels{gap:22px}
+#ihNextOverview #ihTradeMap .ih-map-panel{--flow:#155e71}
+#ihNextOverview #ihTradeMap .ih-map-ob{--flow:#816015}
+html body.ih-clean-ready.ih-next-ready .ih-clean-host :is(select.header-select-yellow,#trackerMetric,#trackerMonth,#momMetric,#contentMetricSelector,#commercialHeatmapMetric,#forecastMetric){
+ border:0!important;border-bottom:1px solid #a8aaa8!important;border-radius:0!important;box-shadow:none!important;background-color:transparent!important;color:inherit!important;padding-inline:4px 20px!important;font-size:12px!important;min-height:31px!important
+}
+html body.ih-clean-ready.ih-next-ready :is(#btnCommercialExport,#btnExportPickupHeatmapExcel,#btnExportOperations,#ihTt20Export,#ihRwExport,#btnExportGrowthOpportunities,#btnExportCalendarActions){
+ border:0!important;background:none!important;border-radius:0!important;box-shadow:none!important;color:#981522!important;font:650 12px/1.3 var(--hub-display)!important;min-height:32px!important
+}
+html body.ih-clean-ready.ih-next-ready :is(#btnCommercialExport,#btnExportPickupHeatmapExcel,#btnExportOperations,#ihTt20Export,#ihRwExport,#btnExportGrowthOpportunities,#btnExportCalendarActions):hover{text-decoration:underline;text-underline-offset:4px}
+html body #ws-operations .ih-op-product-toggle,#ihCustomerReview .ih-review-measure{
+ background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;gap:6px!important;padding:0!important
+}
+html body #ws-operations .ih-op-product-toggle button,#ihCustomerReview .ih-review-measure button{
+ border:none!important;border-bottom:2px solid transparent!important;background:none!important;box-shadow:none!important;color:#575855!important;border-radius:0!important;min-width:40px;min-height:32px;font-weight:550!important
+}
+html body #ws-operations .ih-op-product-toggle button:is(.active,:hover),#ihCustomerReview .ih-review-measure button:is([aria-pressed=true],:hover){
+ border-color:#a31a25!important;color:#861622!important;font-weight:700!important
+}
+/* Review setup */
+#ihCustomerReview[open]{background:#fbfbf8;color:#232420;border-radius:11px;border:0}
+#ihCustomerReview .ih-review-top{background:white;border-bottom:1px solid #e6e5de;padding:7px 22px}
+#ihCustomerReview .ih-review-top h2{font:700 19px/1 var(--hub-display);letter-spacing:-.04em}
+#ihCustomerReview .ih-review-top h2:after{content:'INSIGHTHUB';font:600 10px system-ui;letter-spacing:.15em;color:#726f64;margin-left:19px;vertical-align:middle}
+#ihCustomerReview .ih-review-top button{background:none;border:0;font-size:13px}
+#ihCustomerReview .ih-review-top button:after{content:' ×';font-size:18px;margin-left:6px}
+#ihCustomerReview form.ih-review-form{max-width:880px;gap:13px 28px;margin:22px auto;padding-bottom:12px;font:14px/1.4 var(--edition-font)}
+#ihCustomerReview form.ih-review-form fieldset{border:none;border-top:1px solid #d7d7d0;border-radius:0;padding:7px 0 0;margin:0;background:none}
+#ihCustomerReview form.ih-review-form legend{padding:0 15px 0 0;font-size:14px;font-weight:700}
+#ihCustomerReview form.ih-review-form :is(input:not([type=checkbox]),select,textarea){border:0;border-bottom:1px solid #bcbeb8;background:none;border-radius:0;padding:6px 2px;font-weight:450}
+#ihCustomerReview form.ih-review-form input[type=checkbox]{accent-color:#262823;width:15px;height:15px;cursor:pointer}
+#ihCustomerReview form.ih-review-form :is(input,select,textarea):focus-visible{outline:2px solid #94721b;outline-offset:2px}
+#ihCustomerReview form.ih-review-form .ih-review-primary{padding:10px 22px;background:#252520;color:#fff;border:0;border-radius:5px}
+#ihCustomerReview form.ih-review-form .ih-review-primary:after{content:' →';margin-left:12px;color:#ffcd00}
+#ihCustomerReview form.ih-review-form .ih-review-primary:hover{background:#494941}
+/* Presentation */
+#ihCustomerReview #ihReviewPresentation{background:#1d1e1c}
+#ihCustomerReview #ihReviewPresentation nav.ih-review-nav{
+ background:linear-gradient(to right,#ffcd00 var(--chapter-progress),#484945 var(--chapter-progress)) top/100% 2px no-repeat,#1d1e1c;
+ display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:9px 20px;color:#fcfcf8;
+}
+#ihCustomerReview #ihReviewPresentation .ih-review-nav :is(button,select){
+ background:none;border:0;color:inherit;border-radius:0;box-shadow:none;cursor:pointer;font:550 13px/1.2 system-ui;min-height:36px;padding:6px 10px
+}
+#ihCustomerReview #ihReviewPresentation .ih-review-nav button:is([data-review-back],[data-review-next]){font:22px/1 system-ui;width:40px;padding:4px}
+#ihCustomerReview #ihReviewPresentation .ih-review-nav button:disabled{cursor:default;opacity:.38}
+#ihCustomerReview #ihReviewPresentation nav.ih-review-nav :is(button:not(:disabled):hover,select:hover,[data-review-pdf]){color:#ffda4a}
+#ihCustomerReview .ih-review-count{font:600 13px ui-monospace,monospace;color:#ffdb52;white-space:nowrap}
+#ihCustomerReview #ihReviewPresentation nav select.ih-review-jump{order:1;display:block;max-width:36vw;width:220px;border-left:1px solid #50514e;padding-left:17px;color-scheme:dark}
+#ihCustomerReview .ih-review-jump option{background:#242521;color:white}
+#ihCustomerReview .ih-review-nav [data-review-edit]{order:2;margin-left:auto}
+#ihCustomerReview .ih-review-nav [data-review-full]{order:3}
+#ihCustomerReview .ih-review-nav [data-review-pdf]{order:4}
+#ihCustomerReview .ih-review-nav [data-review-pdf]:after{content:' ↓';margin-left:4px}
+#ihCustomerReview .ih-review-nav :focus-visible{outline:2px solid #ffcd00;outline-offset:1px}
+@media(max-width:740px){
+ #ihCustomerReview #ihReviewPresentation nav.ih-review-nav{padding:8px 6px;gap:2px;justify-content:center}
+ #ihCustomerReview #ihReviewPresentation nav select.ih-review-jump{width:calc(100% - 155px);max-width:none;padding-left:6px}
+ #ihCustomerReview .ih-review-nav [data-review-edit]{margin-left:0}
+ #ihCustomerReview #ihReviewPresentation .ih-review-nav button{padding-inline:6px;font-size:12px}
+ #ihCustomerReview .ih-review-top h2:after{display:none}
+ #ihCustomerReview form.ih-review-form{padding-inline:16px;gap:12px}
+}
+html:not(.dark) body.ih-clean-ready.ih-next-ready #spatialTopDock .v26-tabs button[aria-current=page]{background:transparent!important;box-shadow:none!important}
+html body.ih-clean-ready.ih-next-ready.ih-editorial .ih-clean-host .ih-workspace-grid > :is(section,article,div):not(#ihNextOverview),
+html body.ih-clean-ready.ih-next-ready.ih-editorial #ws-operations :is(.ih-op-ytd-card,.ih-op-ytd-sub-chart,.ih-tt20-card,.ih-op-kpi,.ih-op-contributor-card){
+ background:var(--edition-white)!important;box-shadow:none!important;border-radius:10px!important;border:1px solid var(--edition-edge)!important
+}
+html body.ih-clean-ready.ih-next-ready .ih-workspace:is(#ws-pickup,#ws-operations,#ws-calendar,#ws-contents,#ws-alert,#ws-portfolio) :is(#btnExportOperations,#btnExportPickupHeatmapExcel,#btnCommercialExport,#ihTt20Export,#ihRwExport,#btnExportGrowthOpportunities,#btnExportCalendarActions,#contentMetricSelector+button){
+ background:none!important;box-shadow:none!important;border:none!important;border-radius:0!important;color:#901321!important;font:600 12px var(--edition-font)!important
+}
+html body #ihCustomerReview #ihReviewPresentation nav.ih-review-nav select.ih-review-jump{font:550 13px/1.4 system-ui!important}
+html body #ihCustomerReview form.ih-review-form :is(input,select,textarea):focus-visible{outline-color:#946c17!important}
+@media(min-width:355px) and (max-width:620px){#ihCustomerReview form.ih-review-form .ih-review-checklist>div{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}}
+@media(prefers-reduced-motion:reduce){html body.ih-clean-ready #spatialTopDock .v26-tabs button:after{transition:none}}
+</style></body><!-- Third-party notices
 Tailwind CSS 3.4.17
 MIT License
 
