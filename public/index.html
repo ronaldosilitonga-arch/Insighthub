@@ -6384,26 +6384,79 @@ if(!window.v284NonTableWrapped){
  function activeMap(){if(calState.mode==='risk')return buildRiskEvents();if(calState.mode==='actions')return buildActionEvents();return buildPickupEvents();}
  function renderCalendarDetail(dayKey,event){
  const panel=document.getElementById('calendarDetailPanel');if(!panel)return;
- const title=moment(dayKey).format('MMMM D,YYYY');
- if(!event){panel.innerHTML='<h3>'+title+'</h3><p class="sub">No '+(calState.mode==='pickup'?'pickup activity':calState.mode==='risk'?'service-risk items':'customer actions')+' for this date in the current scope.</p><div class="ih-calendar-empty">Try another date or adjust filters.</div>';return;}
+ const title=moment(dayKey).format('MMMM D, YYYY');
+ if(!event){panel.innerHTML='<h3 id="calendar-detail-title">'+title+'</h3><p class="sub">No '+(calState.mode==='pickup'?'pickup activity':calState.mode==='risk'?'service-risk items':'customer actions')+' for this date in the current scope.</p><div class="ih-calendar-empty">Try another date or adjust filters.</div>';return;}
  if(calState.mode==='pickup'){
  const top=Object.values(event.customers).sort((a,b)=>b.weight-a.weight).slice(0,8);
- panel.innerHTML='<h3>'+title+'</h3><p class="sub">Pickup Activity</p><div class="ih-calendar-stat-grid"><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.shipments)+'</div><div class="l">Shipments</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.weight)+' kg</div><div class="l">Pickup Weight</div></div><div class="ih-calendar-stat"><div class="v">'+Object.keys(event.customers).length+'</div><div class="l">Customers</div></div><div class="ih-calendar-stat"><div class="v">'+event.territories.size+'</div><div class="l">Territories</div></div></div><div class="ih-calendar-list">'+(top.length?top.map(x=>'<div class="ih-calendar-item"><div class="name">'+x.name+'</div><div class="meta">'+fmtNum(x.shipments)+' shipments • '+fmtNum(x.weight)+' kg</div></div>').join(''):'<div class="ih-calendar-empty">No customer detail.</div>')+'</div>';
+ panel.innerHTML='<h3 id="calendar-detail-title">'+title+'</h3><p class="sub">Pickup Activity</p><div class="ih-calendar-stat-grid"><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.shipments)+'</div><div class="l">Shipments</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.weight)+' kg</div><div class="l">Pickup Weight</div></div><div class="ih-calendar-stat"><div class="v">'+Object.keys(event.customers).length+'</div><div class="l">Customers</div></div><div class="ih-calendar-stat"><div class="v">'+event.territories.size+'</div><div class="l">Territories</div></div></div><div class="ih-calendar-list">'+(top.length?top.map(x=>'<div class="ih-calendar-item"><div class="name">'+x.name+'</div><div class="meta">'+fmtNum(x.shipments)+' shipments • '+fmtNum(x.weight)+' kg</div></div>').join(''):'<div class="ih-calendar-empty">No customer detail.</div>')+'</div>';
 }else if(calState.mode==='risk'){
  const list=event.rows.sort((a,b)=>b.DaysPending-a.DaysPending).slice(0,12);
- panel.innerHTML='<h3>'+title+'</h3><p class="sub">Service Risk from pickup/startclock date</p><div class="ih-calendar-stat-grid"><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.total)+'</div><div class="l">Open AWBs</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.critical)+'</div><div class="l">Critical &gt;14d</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.weight)+' kg</div><div class="l">Open Weight</div></div><div class="ih-calendar-stat"><div class="v">'+money(event.possibleRevenue)+'</div><div class="l">Possible Rev</div></div></div><div class="ih-calendar-list">'+(list.length?list.map(r=>'<div class="ih-calendar-item"><div class="name">AWB '+(r.WaybillNumber||'-')+' • '+(r.CustomerName||'Unknown')+'</div><div class="meta">'+(r.Lane||'-')+' • '+r.DaysPending+' days pending • '+fmtNum(r.Weight)+' kg</div></div>').join(''):'<div class="ih-calendar-empty">No open AWB detail.</div>')+'</div>';
+ panel.innerHTML='<h3 id="calendar-detail-title">'+title+'</h3><p class="sub">Service Risk from pickup/startclock date</p><div class="ih-calendar-stat-grid"><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.total)+'</div><div class="l">Open AWBs</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.critical)+'</div><div class="l">Critical &gt;14d</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(event.weight)+' kg</div><div class="l">Open Weight</div></div><div class="ih-calendar-stat"><div class="v">'+money(event.possibleRevenue)+'</div><div class="l">Possible Rev</div></div></div><div class="ih-calendar-list">'+(list.length?list.map(r=>'<div class="ih-calendar-item"><div class="name">AWB '+(r.WaybillNumber||'-')+' • '+(r.CustomerName||'Unknown')+'</div><div class="meta">'+(r.Lane||'-')+' • '+r.DaysPending+' days pending • '+fmtNum(r.Weight)+' kg</div></div>').join(''):'<div class="ih-calendar-empty">No open AWB detail.</div>')+'</div>';
 }else{
  const list=(event.actions||[]).slice(0,12);
- panel.innerHTML='<h3>'+title+'</h3><p class="sub">Customer Actions generated from current filtered scope</p><div class="ih-calendar-stat-grid"><div class="ih-calendar-stat"><div class="v">'+fmtNum(list.length)+'</div><div class="l">Actions</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(list.filter(x=>x.priority==='Service Risk'||x.priority==='Recover').length)+'</div><div class="l">High Focus</div></div></div><div class="ih-calendar-list">'+(list.length?list.map(a=>'<div class="ih-calendar-item"><div class="name">'+a.customer+' • '+a.priority+'</div><div class="meta">'+a.reason+'<br>'+a.action+'</div></div>').join(''):'<div class="ih-calendar-empty">No customer action signals for current scope.</div>')+'</div>';
+ panel.innerHTML='<h3 id="calendar-detail-title">'+title+'</h3><p class="sub">Customer Actions generated from current filtered scope</p><div class="ih-calendar-stat-grid"><div class="ih-calendar-stat"><div class="v">'+fmtNum(list.length)+'</div><div class="l">Actions</div></div><div class="ih-calendar-stat"><div class="v">'+fmtNum(list.filter(x=>x.priority==='Service Risk'||x.priority==='Recover').length)+'</div><div class="l">High Focus</div></div></div><div class="ih-calendar-list">'+(list.length?list.map(a=>'<div class="ih-calendar-item"><div class="name">'+a.customer+' • '+a.priority+'</div><div class="meta">'+a.reason+'<br>'+a.action+'</div></div>').join(''):'<div class="ih-calendar-empty">No customer action signals for current scope.</div>')+'</div>';
 }
 }
+function selectCalendarDate(date) {
+ const day = moment(date,'YYYY-MM-DD',true);
+ if (!day.isValid()) return;
+ calState.selected = day.format('YYYY-MM-DD');
+ calState.month = day.clone().startOf('month');
+ renderCommercialActionCalendar();
+}
+function moveCalendarMonth(offset) {
+ selectCalendarDate(moment(calState.selected).add(offset,'months').format('YYYY-MM-DD'));
+}
+function paintCalendarWeek(section, map) {
+ let mobile = section.querySelector('#ihMobileCalendar');
+ if (!mobile) {
+  mobile = document.createElement('div');
+  mobile.id = 'ihMobileCalendar';
+  mobile.innerHTML = '<div class="ih-calendar-mobile-fields"><label>Date<input id="ihMobileCalendarDate" type="date"></label>'+
+    '<label>Agenda<select id="ihMobileCalendarMode"><option value="pickup">Pickup activity</option>'+
+    '<option value="risk">Service risk</option><option value="actions">Customer actions</option></select></label></div>'+
+    '<div class="ih-calendar-week-header"><button type="button" data-week-step="-7" aria-label="Previous week">←</button>'+
+    '<strong id="ihMobileWeekLabel" aria-live="polite"></strong><button type="button" data-week-step="7" aria-label="Next week">→</button></div>'+
+    '<div id="ihMobileWeekDays" role="group" aria-label="Choose a day"></div>';
+  section.querySelector('.ih-calendar-layout').before(mobile);
+  mobile.querySelector('input').addEventListener('change',event=>selectCalendarDate(event.target.value));
+  mobile.querySelector('select').addEventListener('change',event=>{
+   calState.mode = event.target.value;
+   renderCommercialActionCalendar();
+  });
+  mobile.addEventListener('click',event=>{
+   const button = event.target.closest('button');
+   if (!button) return;
+   if (button.dataset.weekStep) selectCalendarDate(moment(calState.selected).add(Number(button.dataset.weekStep),'days').format('YYYY-MM-DD'));
+   else if (button.dataset.weekDate) {
+    selectCalendarDate(button.dataset.weekDate);
+    mobile.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+   }
+  });
+ }
+ const start = moment(calState.selected).startOf('week');
+ const end = start.clone().add(6,'days');
+ mobile.querySelector('#ihMobileWeekLabel').textContent = start.format('MMM D')+' – '+end.format('MMM D, YYYY');
+ mobile.querySelector('input').value = calState.selected;
+ mobile.querySelector('select').value = calState.mode;
+ const days = Array.from({length:7},(_,index)=>{
+  const date = start.clone().add(index,'days');
+  const key = date.format('YYYY-MM-DD');
+  const active = Boolean(map[key]);
+  return '<button type="button" data-week-date="'+key+'" aria-pressed="'+(key===calState.selected)+'" aria-label="'+
+   date.format('dddd, MMMM D, YYYY')+(active?' · Agenda items':'')+'"><span>'+date.format('ddd')+
+   '</span><strong>'+date.format('D')+'</strong><i class="'+(active?'has-items':'')+'" aria-hidden="true"></i></button>';
+ });
+ mobile.querySelector('#ihMobileWeekDays').innerHTML = days.join('');
+}
+
  function renderCommercialActionCalendar(){
  const section=document.getElementById('commercialActionCalendar');if(!section)return;
  const daysEl=document.getElementById('calendarDays');const label=document.getElementById('calendarMonthLabel');if(!daysEl||!label)return;
- if(typeof processedDataset==='undefined' || !processedDataset || !processedDataset.length){label.innerText=calState.month.format('MMMM YYYY');daysEl.innerHTML='';renderCalendarDetail(calState.selected,null);return;}
+ if(typeof processedDataset==='undefined' || !processedDataset || !processedDataset.length){label.innerText=calState.month.format('MMMM YYYY');daysEl.innerHTML='';paintCalendarWeek(section,{});renderCalendarDetail(calState.selected,null);return;}
  label.innerText=calState.month.format('MMMM YYYY');
  document.querySelectorAll('.ih-calendar-tab').forEach(b=>b.classList.toggle('active',b.dataset.calMode===calState.mode));
- const map=activeMap();const start=calState.month.clone().startOf('month').startOf('week');const end=calState.month.clone().endOf('month').endOf('week');let cur=start.clone();let html='';
+ const map=activeMap();paintCalendarWeek(section,map);const start=calState.month.clone().startOf('month').startOf('week');const end=calState.month.clone().endOf('month').endOf('week');let cur=start.clone();let html='';
  while(cur.isSameOrBefore(end,'day')){
  const key=cur.format('YYYY-MM-DD'),ev=map[key],out=!cur.isSame(calState.month,'month'),sel=key===calState.selected;let pills='';
  if(ev){
@@ -6411,11 +6464,11 @@ if(!window.v284NonTableWrapped){
  if(calState.mode==='risk'){const cls=ev.critical?'ih-cal-risk':ev.warning?'ih-cal-watch':'ih-cal-watch';pills='<span class="ih-calendar-pill '+cls+'">'+fmtNum(ev.total)+' AWB</span><br><span class="ih-calendar-pill ih-cal-risk">'+fmtNum(ev.critical)+' critical</span>';}
  if(calState.mode==='actions'){const cnt=(ev.actions||[]).length;pills='<span class="ih-calendar-pill ih-cal-growth">'+fmtNum(cnt)+' actions</span>';}
 }
- html+='<div class="ih-calendar-day '+(out?'out ':'')+(sel?'selected':'')+'" data-cal-date="'+key+'"><div class="ih-calendar-day-num">'+cur.date()+'</div>'+pills+'</div>';
+ html+='<button type="button" class="ih-calendar-day '+(out?'out ':'')+(sel?'selected':'')+'" aria-label="'+cur.format('dddd, MMMM D, YYYY')+'" aria-pressed="'+sel+'" data-cal-date="'+key+'"><span class="ih-calendar-day-num">'+cur.date()+'</span>'+pills+'</button>';
  cur.add(1,'day');
 }
  daysEl.innerHTML=html;
- daysEl.querySelectorAll('[data-cal-date]').forEach(cell=>cell.addEventListener('click',()=>{calState.selected=cell.dataset.calDate;renderCommercialActionCalendar();}));
+ daysEl.querySelectorAll('[data-cal-date]').forEach(cell=>cell.addEventListener('click',()=>{selectCalendarDate(cell.dataset.calDate);daysEl.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});}));
  renderCalendarDetail(calState.selected,map[calState.selected]);
  calState.lastExportRows=[];
  Object.values(map).forEach(ev=>{
@@ -6426,10 +6479,10 @@ if(!window.v284NonTableWrapped){
 }
  window.renderCommercialActionCalendar = renderCommercialActionCalendar;
  function bindCalendar(){
- document.querySelectorAll('.ih-calendar-tab').forEach(btn=>{if(!btn.dataset.bound){btn.addEventListener('click',()=>{calState.mode=btn.dataset.calMode;calState.selected=moment().format('YYYY-MM-DD');renderCommercialActionCalendar();});btn.dataset.bound='1';}});
+ document.querySelectorAll('.ih-calendar-tab').forEach(btn=>{if(!btn.dataset.bound){btn.addEventListener('click',()=>{calState.mode=btn.dataset.calMode;renderCommercialActionCalendar();});btn.dataset.bound='1';}});
  const prev=document.getElementById('btnCalPrev'),next=document.getElementById('btnCalNext'),today=document.getElementById('btnCalToday'),exp=document.getElementById('btnExportCalendarActions');
- if(prev&&!prev.dataset.bound){prev.addEventListener('click',()=>{calState.month.subtract(1,'month');renderCommercialActionCalendar();});prev.dataset.bound='1';}
- if(next&&!next.dataset.bound){next.addEventListener('click',()=>{calState.month.add(1,'month');renderCommercialActionCalendar();});next.dataset.bound='1';}
+ if(prev&&!prev.dataset.bound){prev.addEventListener('click',()=>{moveCalendarMonth(-1);});prev.dataset.bound='1';}
+ if(next&&!next.dataset.bound){next.addEventListener('click',()=>{moveCalendarMonth(1);});next.dataset.bound='1';}
  if(today&&!today.dataset.bound){today.addEventListener('click',()=>{calState.month=moment().startOf('month');calState.selected=moment().format('YYYY-MM-DD');renderCommercialActionCalendar();});today.dataset.bound='1';}
  if(exp&&!exp.dataset.bound){exp.addEventListener('click',()=>{if(!calState.lastExportRows||!calState.lastExportRows.length){alert('No calendar actions to export for the current mode/scope.');return;}const ws=XLSX.utils.json_to_sheet(calState.lastExportRows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Calendar_Actions');XLSX.writeFile(wb,'Commercial_Action_Calendar.xlsx');});exp.dataset.bound='1';}
 }
@@ -10339,7 +10392,7 @@ function disruptionLink(raw){
   try{
     const url=new URL(raw);
     if(url.protocol!=='https:'||url.port||url.username||url.password)return '';
-    const allowed=['pagasa.dost.gov.ph','www.pagasa.dost.gov.ph','easa.europa.eu','www.easa.europa.eu','portcalls.com','www.portcalls.com'];
+    const allowed=['pagasa.dost.gov.ph','www.pagasa.dost.gov.ph','bagong.pagasa.dost.gov.ph','easa.europa.eu','www.easa.europa.eu','portcalls.com','www.portcalls.com'];
     return allowed.includes(url.hostname)?url.href:'';
   }catch{return '';}
 }
@@ -10358,19 +10411,33 @@ function paintDisruptions(payload){
   status.textContent=Number.isFinite(latest)?
     'Last check '+laneAlertStamp.format(latest)+' PHT'+(now-latest>2*3600000?' · Update overdue':partial?' · Some sources unavailable':''):
     'Waiting for the first feed update';
-  const selected=payload.items.filter(item=>item&&disruptionSourceNames.has(item.source)&&
-    typeof item.title==='string'&&disruptionLink(item.url)&&(!item.until||Date.parse(item.until)>now)).slice(0,3);
+  const recentCutoff=now-72*3600000;
+  const records=payload.items.filter(item=>item&&disruptionSourceNames.has(item.source)&&
+    typeof item.title==='string'&&disruptionLink(item.url)&&(!item.until||Date.parse(item.until)>now));
+  const newest=(a,b)=>(Date.parse(b.published)||0)-(Date.parse(a.published)||0);
+  const fresh=records.filter(item=>Date.parse(item.published)>=recentCutoff&&Date.parse(item.published)<=now).sort(newest);
+  const active=records.filter(item=>item.type!=='news'&&!fresh.includes(item)).sort(newest);
+  const earlier=records.filter(item=>item.type==='news'&&!fresh.includes(item)).sort(newest);
   const target=q('ihDisruptionRows');
-  target.innerHTML=selected.length?'<ul class="ih-watch-rows">'+selected.map(item=>{
+  const expanded=new Set([...target.querySelectorAll('details[open]')].map(item=>item.dataset.watchGroup));
+  const renderItems=items=>'<ul class="ih-watch-rows">'+items.map(item=>{
     const validity=Date.parse(item.validThrough);
     const published=Date.parse(item.published);
-    const time=Number.isFinite(validity)&&(item.type!=='news')?'Through '+laneAlertDate.format(validity):
-      Number.isFinite(published)?laneAlertDate.format(published):'';
-    return '<li><div class="ih-watch-item-main"><small>'+esc([item.source,item.cached?'Cached update':item.type==='news'?'Reported news':'Official advisory',time].filter(Boolean).join(' · '))+'</small>'+
+    const posted=Number.isFinite(published)?'Updated '+laneAlertDate.format(published):'';
+    const expiry=Number.isFinite(validity)&&item.type!=='news'?'Valid through '+laneAlertDate.format(validity):'';
+    return '<li><div class="ih-watch-item-main"><small>'+esc([item.source,item.cached?'Cached':null,posted,expiry].filter(Boolean).join(' · '))+'</small>'+
       '<a class="ih-watch-story" href="'+esc(disruptionLink(item.url))+'" target="_blank" rel="noopener noreferrer">'+esc(item.title)+' <span aria-hidden="true">↗</span></a>'+
       (item.detail?'<span>'+esc(item.detail)+'</span>':'')+'</div></li>';
-  }).join('')+'</ul>':'<p class="ih-watch-empty">'+(partial||!Number.isFinite(latest)?
-    'No updates available from the feed. Check the source links for current advisories.':'No active notices or recent curated stories in this feed.')+'</p>';
+  }).join('')+'</ul>';
+  const archive=(key,label,items)=>items.length?'<details class="ih-watch-method ih-watch-archive" data-watch-group="'+key+'"'+
+    (expanded.has(key)?' open':'')+'><summary>'+label+' ('+items.length+')</summary>'+renderItems(items)+'</details>':'';
+  const showLatest=fresh.slice(0,3);
+  const quiet=partial||!Number.isFinite(latest)?'No recent updates available from the sources checked.':'No qualifying updates in the past 72 hours.';
+  const issues=payload.sources.filter(source=>source.status==='unavailable').map(source=>source.name).filter(name=>disruptionSourceNames.has(name));
+  target.innerHTML=(showLatest.length?'<p class="ih-watch-group-title">Updated in the past 72 hours</p>'+renderItems(showLatest):
+    '<p class="ih-watch-empty">'+quiet+'</p>')+archive('recent','More recent updates',fresh.slice(3))+
+    archive('active','Earlier active advisories',active)+archive('earlier','Earlier reports',earlier)+
+    (issues.length?'<p class="ih-watch-availability">Unavailable at last check · '+esc(issues.join(', '))+'</p>':'');
 }
 
 async function refreshDisruptions(){
@@ -10406,7 +10473,7 @@ function mountOverviewWatch(){
     '<p>Uses the latest observed delivery week in the extract, excluding today in Philippine time. The baseline uses matching weekdays across the previous eight weeks, with at least four weeks of activity. Each lane and direction needs at least 20 recent and 80 baseline classified AWBs and at least 85% classification in both periods. Alerts require at least three delays above expectation and a volume-adjusted statistical test across all eligible comparisons. Customer, lane and other non-date filters apply. The workbook sets the weekly delivery period.</p></details></section>'+
     '<section class="ih-watch-card ih-watch-news" aria-labelledby="ihDisruptionTitle"><header><div><h2 id="ihDisruptionTitle">Disruption Watch</h2>'+
     '<p id="ihDisruptionStatus" role="status">'+(location.protocol==='file:'?'Available on the published dashboard':'Checking for updates…')+
-    '</p></div><span class="ih-watch-icon" aria-hidden="true">◎</span></header><details><summary>All advisories</summary><div id="ihDisruptionRows" class="ih-watch-feed"></div>'+
+    '</p></div><span class="ih-watch-icon" aria-hidden="true">◎</span></header><div class="ih-watch-feed" id="ihDisruptionRows"></div><details class="ih-watch-method"><summary>Publisher links</summary>'+
     '<footer>'+disruptionSourceLinks()+'</footer></details></section>';
   anchor.after(section);
   const dialog=document.createElement('dialog');
@@ -10527,13 +10594,18 @@ function newsMatches(row,story){
 function newsPickup(rows,windows,stories){
   if(!stories.length)return;
   const samples=stories.map(()=>[new Map(),new Map()]);
+  const lookup=new Map(stories.map((story,index)=>[story.dimension+'|'+story.label,index]));
+  const withContents=stories.some(story=>story.dimension===3);
   for(const row of rows){
     const slot=newsSlot(row.PickupDate||'',windows);
     if(slot<0)continue;
     const awb=String(row.WaybillNumber||'').trim().toUpperCase();
     if(!awb)continue;
-    for(const [index,story] of stories.entries()){
-      if(!newsMatches(row,story))continue;
+    const labels=newsLabels(row);
+    if(withContents)labels.push(newsContents(row));
+    for(const [dimension,label] of labels.entries()){
+      const index=lookup.get(dimension+'|'+label);
+      if(index===undefined)continue;
       const map=samples[index][slot];
       map.set(awb,Math.max(map.get(awb)||0,n(row.Weight)));
     }
@@ -10546,7 +10618,7 @@ function mountNewsDesk(){
   const section=document.createElement('section');
   section.className='ih-newsdesk';
   section.setAttribute('aria-labelledby','ihNewsTitle');
-  section.innerHTML='<div class="ih-newshead"><h2 id="ihNewsTitle">Portfolio newsroom</h2><p id="ihNewsPeriod"></p></div><div id="ihNewsStories"></div>';
+  section.innerHTML='<div class="ih-newshead"><h2 id="ihNewsTitle">Portfolio changes</h2><p id="ihNewsPeriod"></p></div><div id="ihNewsStories"></div>';
   q('ihNextOperationsWidget').closest('.v28-widget').after(section);
   const dialog=document.createElement('dialog');
   dialog.id='ihNewsEvidence';
@@ -10577,7 +10649,6 @@ function paintNewsDesk(model){
       if(stories.includes(candidate))continue;
       if(stories.some(story=>newsOverlaps(story,candidate)))continue;
       stories.push(candidate);
-      if(stories.length===3)break;
     }
     newsPickup(model.laneAlertHistory,windows,stories);
   }
@@ -10600,7 +10671,24 @@ function paintNewsDesk(model){
       '<button type="button" class="ih-news-button" data-ih-news="'+index+'" aria-haspopup="dialog">Read the breakdown <span aria-hidden="true">↗︎</span><span class="visually-hidden"> for '+esc(story.label)+'</span></button></article>';
   }
   root.innerHTML='<div class="ih-news-edition'+(stories.length>1?' ih-news-has-briefs':'')+'">'+article(stories[0],0)+
-    (stories.length>1?'<div class="ih-news-briefs">'+stories.slice(1).map((story,index)=>article(story,index+1)).join('')+'</div>':'')+'</div>';
+    (stories.length>1?'<div class="ih-news-briefs">'+stories.slice(1,3).map((story,index)=>article(story,index+1)).join('')+'</div>':'')+'</div>';
+  if(stories.length>3){
+    const extra=document.createElement('details');
+    extra.className='ih-news-more';
+    const summary=document.createElement('summary');
+    summary.textContent='Show '+(stories.length-3)+' more '+(stories.length===4?'change':'changes');
+    extra.append(summary);
+    extra.addEventListener('toggle',()=>{
+      summary.textContent=extra.open?'Show fewer changes':'Show '+(stories.length-3)+' more '+(stories.length===4?'change':'changes');
+      if(extra.open&&!extra.querySelector('.ih-news-more-grid')){
+        const grid=document.createElement('div');
+        grid.className='ih-news-more-grid';
+        grid.innerHTML=stories.slice(3).map((story,index)=>article(story,index+3)).join('');
+        extra.append(grid);
+      }
+    });
+    root.append(extra);
+  }
 }
 function openNewsEvidence(index,trigger){
   const story=newsDesk?.stories[index];
@@ -10639,11 +10727,112 @@ function openNewsEvidence(index,trigger){
       const items=[...facets.get(label).values()].filter(item=>Math.abs(delta(item))>1e-8).sort((a,b)=>
         Math.sign(story.change)*(delta(b)-delta(a))||a.name.localeCompare(b.name));
       const title=directions.size===1?label.split(' · ')[0]:label;
-      return items.length?'<h3>'+esc(title)+'</h3>'+table(title,items.slice(0,8).map(item=>
-        '<tr><th scope="row">'+esc(item.name)+'</th>'+cells(item.amounts)+'</tr>').join(''))+
-        (items.length>8?'<p>Showing the first eight changes.</p>':''):'';
+      return items.length?'<h3>'+esc(title)+'</h3>'+table(title,items.map(item=>
+        '<tr><th scope="row">'+esc(item.name)+'</th>'+cells(item.amounts)+'</tr>').join('')):'';
     }).join('');
   modal('ihNewsEvidence',trigger);
+}
+
+let routeRowsByKey = new Map();
+let routeListSignature = '';
+let selectedRoute = '';
+let routeLimit = 10;
+const routeCountryNames = new Intl.DisplayNames(['en'],{type:'region'});
+function routeCountry(code) {
+  return /^[A-Z]{2}$/.test(code)?routeCountryNames.of(code)||code:code||'Unknown';
+}
+function routeRollup(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const origin = String(row.OriginCountry||'').trim().toUpperCase();
+    const destination = String(row.DestinationCountry||'').trim().toUpperCase();
+    const direction = String(row.Product||'').trim().toUpperCase();
+    if (!origin||!destination) continue;
+    const key = JSON.stringify([origin,destination,direction]);
+    if (!groups.has(key)) groups.set(key,{key,origin,destination,direction,weight:0,records:new Map()});
+    const group = groups.get(key);
+    const awb = String(row.WaybillNumber||'').trim().toUpperCase()||Symbol();
+    const kg = Math.max(0,n(row.Weight));
+    const prior = group.records.get(awb);
+    if (prior && prior.kg>=kg) continue;
+    group.weight += kg-(prior?.kg||0);
+    group.records.set(awb,{row,kg});
+  }
+  return [...groups.values()].sort((a,b)=>b.weight-a.weight||b.records.size-a.records.size||a.key.localeCompare(b.key));
+}
+function routeBreakdown(group, label, getLabel) {
+  const totals = new Map();
+  for (const {row,kg} of group.records.values()) {
+    const name = getLabel(row)||'Unspecified';
+    const item = totals.get(name)||{count:0,kg:0};
+    item.kg += kg;
+    item.count++;
+    totals.set(name,item);
+  }
+  const ordered = [...totals].sort((a,b)=>b[1].kg-a[1].kg||b[1].count-a[1].count||a[0].localeCompare(b[0]));
+  return '<section><h3>'+label+'</h3><ul>'+ordered.slice(0,8).map(([name,item])=>
+    '<li><span>'+esc(name)+'</span><strong>'+routeKg(item.kg)+' <small>· '+number(item.count)+(item.count===1?' AWB':' AWBs')+'</small></strong></li>').join('')+
+    '</ul>'+(ordered.length>8?'<p>Top 8 of '+number(ordered.length)+' by pickup weight</p>':'')+'</section>';
+}
+const routeKg = kg=>new Intl.NumberFormat('en',{maximumFractionDigits:1}).format(kg)+' kg';
+function paintRouteRanks(root, groups) {
+  const total = groups.reduce((sum,g)=>sum+g.weight,0);
+  const list = root.querySelector('#ihRouteList');
+  list.innerHTML = groups.slice(0,routeLimit).map(group=>{
+    const share = total?100*group.weight/total:0;
+    const opened = selectedRoute===group.key;
+    return '<li><button type="button" data-route-key="'+esc(group.key)+'" aria-expanded="'+opened+'">'+
+      '<span class="ih-route-name">'+esc(routeCountry(group.origin))+' <b aria-hidden="true">→</b> '+esc(routeCountry(group.destination))+
+      '<small>'+esc(group.direction||'Unclassified')+' · '+number(group.records.size)+(group.records.size===1?' AWB':' AWBs')+'</small></span>'+
+      '<span class="ih-route-metrics"><strong>'+routeKg(group.weight)+'</strong><small>'+ (total?share.toFixed(1)+'%':'—')+
+      '</small></span><span class="ih-route-chevron" aria-hidden="true">'+(opened?'−':'+')+'</span></button>'+
+      (opened?'<div class="ih-route-details">'+routeBreakdown(group,'Customers',row=>row.CustomerName)+
+      routeBreakdown(group,'Shipment contents',row=>summarizeContentLettersOnly(row.RawContents||row.Commodity||''))+'</div>':'')+'</li>';
+  }).join('');
+  root.querySelector('[data-route-more]').hidden = groups.length<=routeLimit;
+  root.querySelector('[data-route-empty]').hidden = groups.length>0;
+}
+function mountRankedRoutes() {
+  const grid = document.querySelector('#ws-contents .ih-workspace-grid');
+  if (!grid) return;
+  let root = q('ihRankedRoutes');
+  if (!root) {
+    root = document.createElement('section');
+    root.id = 'ihRankedRoutes';
+    root.setAttribute('aria-labelledby','ihRouteTitle');
+    root.innerHTML = '<div class="ih-route-head"><div><h2 id="ihRouteTitle">Ranked pickup lanes</h2>'+
+      '<span id="ihRoutePeriod"></span></div><div class="ih-route-guide"><span>Weight · Share of scoped lanes</span><a href="#table-product-content">Content summary ↓</a></div></div>'+
+      '<p data-route-empty hidden>No country-to-country pickups match this scope.</p><ol id="ihRouteList"></ol>'+
+      '<button class="ih-route-more" data-route-more type="button" hidden>Show more lanes ↓</button>';
+    grid.prepend(root);
+    root.addEventListener('click',event=>{
+      const action = event.target.closest('[data-route-key],[data-route-more]');
+      if (!action) return;
+      const key = action.dataset.routeKey;
+      const previousLimit = routeLimit;
+      if (key!==undefined) selectedRoute = selectedRoute===key?'':key;
+      else routeLimit+=10;
+      paintRouteRanks(root,[...routeRowsByKey.values()]);
+      const buttons = [...root.querySelectorAll('[data-route-key]')];
+      (key===undefined?buttons[previousLimit]:buttons.find(button=>button.dataset.routeKey===key))?.focus({preventScroll:true});
+    });
+  }
+  const filters = snapshot();
+  const signature = JSON.stringify([window.__ihDatasetRevision,window.__ihGlobalFilterRevision,source().length,filters]);
+  if (signature===routeListSignature) return;
+  routeListSignature = signature;
+  routeLimit = 10;
+  const rows = getPickupFilteredDataset();
+  const groups = routeRollup(rows);
+  routeRowsByKey = new Map(groups.map(group=>[group.key,group]));
+  if (!routeRowsByKey.has(selectedRoute)) selectedRoute = '';
+  let first = '', last = '';
+  for (const row of rows) if (row.OriginCountry&&row.DestinationCountry&&widgetDate(row.PickupDate)) {
+    if (!first||row.PickupDate<first) first=row.PickupDate;
+    if (row.PickupDate>last) last=row.PickupDate;
+  }
+  q('ihRoutePeriod').textContent = first?'Recorded pickups · '+widgetRange(first,last):'Uses the active pickup filters';
+  paintRouteRanks(root,groups);
 }
 
 function renderOverview(){
@@ -10699,6 +10888,7 @@ if(fileLabel){
   q('ihNextDemoBadge').hidden=!window.__ihDemoMode;
 }
 if(key==='overview')renderOverview();
+if(key==='contents')mountRankedRoutes();
 }
 function schedule(){cancelAnimationFrame(raf);raf=requestAnimationFrame(sync);}
 function boot(){if(!document.querySelector('.ih-clean-host')){setTimeout(boot,50);return;}document.body.classList.add('ih-next-ready','ih-studio-rebuilt');mountChrome();mountDialogs();mountOverview();mountRevenuePanel();const original=window.renderDashboard;if(typeof original==='function'){window.renderDashboard=function(){const result=original.apply(this,arguments);schedule();return result;};}sync();}
@@ -13143,6 +13333,73 @@ html body #ihCustomerReview #ihReviewPresentation nav.ih-review-nav select.ih-re
 html body #ihCustomerReview form.ih-review-form :is(input,select,textarea):focus-visible{outline-color:#946c17!important}
 @media(min-width:355px) and (max-width:620px){#ihCustomerReview form.ih-review-form .ih-review-checklist>div{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}}
 @media(prefers-reduced-motion:reduce){html body.ih-clean-ready #spatialTopDock .v26-tabs button:after{transition:none}}
+</style><style id="ih-folio-routes">#ihRankedRoutes{background:var(--edition-white,#fff)!important;box-shadow:none!important;border:1px solid var(--edition-edge,#deded9)!important;min-width:0;padding:20px 24px;border-radius:10px!important}
+.ih-route-head{display:flex;gap:10px;align-items:end;justify-content:space-between;border-bottom:2px solid #c7960e;padding-bottom:12px}
+.ih-route-head h2{font:700 24px/1.1 var(--hub-display,system-ui);margin:0 0 4px}
+.ih-route-head p,.ih-route-head>span,#ihRankedRoutes small,.ih-route-details p{color:var(--edition-muted,#525753);font:500 12px/1.4 system-ui;margin:0}
+#ihRouteList,.ih-route-details ul{list-style:none;margin:0;padding:0}
+#ihRouteList>li{border-bottom:1px solid var(--edition-edge,#ddd)}
+#ihRouteList button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto 22px;align-items:center;gap:18px;text-align:left;padding:11px 0;background:none;color:inherit;min-height:52px}
+#ihRouteList button:hover{background:var(--edition-soft,#f3f3ee)}
+.ih-route-name{font-weight:700;overflow-wrap:anywhere}
+.ih-route-name b{color:#9a7214}
+#ihRouteList small{display:block}
+.ih-route-metrics{text-align:right;font-variant-numeric:tabular-nums}
+.ih-route-chevron{text-align:center;font-size:20px;color:var(--edition-muted,#525753)}
+.ih-route-details{display:grid;grid-template-columns:1fr 1fr;gap:20px;background:var(--edition-soft,#f6f6f0);padding:14px 16px;margin-bottom:11px}
+.ih-route-details h3{margin:0 0 7px}
+.ih-route-details li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--edition-edge,#ddd);overflow-wrap:anywhere}
+#ihRouteList .ih-route-details small{display:inline}
+.ih-route-more{margin-top:10px;padding:8px 0;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+[data-route-empty]{padding:13px 0}
+#ihMobileCalendar{display:none}
+@media(max-width:740px){
+ #ihRankedRoutes{padding:14px}
+ .ih-route-head{align-items:start;flex-direction:column;gap:3px}
+ #ihRouteList button{gap:7px}
+ .ih-route-details{grid-template-columns:1fr;gap:12px}
+ html body #commercialActionCalendar .ih-calendar-layout{grid-template-columns:minmax(0,1fr)!important}
+ #commercialActionCalendar .ih-calendar-layout>div:first-child,#commercialActionCalendar .ih-calendar-tabs,#commercialActionCalendar #calendarMonthLabel,#commercialActionCalendar :is(#btnCalPrev,#btnCalNext){display:none!important}
+ #commercialActionCalendar #calendarDetailPanel{width:100%;min-width:0;min-height:0!important;max-height:none!important;height:auto!important}
+ #ihMobileCalendar{display:block;padding:8px 0}
+ .ih-calendar-mobile-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+ .ih-calendar-mobile-fields label{display:grid;gap:3px;font:650 12px system-ui;min-width:0}
+ .ih-calendar-mobile-fields :is(input,select){width:100%;min-width:0;height:42px;padding:4px 5px;border:1px solid var(--edition-edge,#ddd);border-radius:4px;background:var(--edition-white,#fff);color:inherit;font:500 14px system-ui}
+ .ih-calendar-week-header{display:flex;align-items:center;justify-content:space-between;margin-top:9px}
+ #ihMobileCalendar button{color:inherit;background:none;min-height:40px;min-width:0}
+ .ih-calendar-week-header button{width:42px;font-size:20px}
+ #ihMobileWeekDays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+ #ihMobileWeekDays button{display:grid;justify-items:center;gap:2px;padding:4px 0 5px;border-bottom:2px solid transparent}
+ #ihMobileWeekDays button[aria-pressed=true]{background:var(--edition-soft,#fff5cd);border-color:#a67400}
+ #ihMobileWeekDays span{font-size:10px}
+ #ihMobileWeekDays strong{font-size:16px}
+ #ihMobileWeekDays i{width:4px;height:4px;border-radius:50%}
+ #ihMobileWeekDays .has-items{background:#a67400}
+ #commercialActionCalendar #calendarDetailPanel .ih-calendar-stat-grid{grid-template-columns:repeat(auto-fit,minmax(75px,1fr))}
+}
+#calendarDays button.ih-calendar-day{text-align:left;align-content:start;color:inherit}
+#calendarDays .ih-calendar-day-num{display:block}
+#commercialActionCalendar :focus-visible,#ihRankedRoutes :focus-visible{outline:2px solid #9a7214;outline-offset:-2px}
+#ihRoutePeriod,.ih-route-guide{color:var(--edition-muted,#525753);font:500 12px/1.4 system-ui}
+.ih-route-guide{display:grid;justify-items:end;gap:4px}
+.ih-route-guide a{font-weight:650;text-decoration:underline;text-underline-offset:3px}
+#table-product-content{scroll-margin-top:110px}
+@media(max-width:740px){
+ #commercialActionCalendar{display:flex;flex-direction:column}
+ #commercialActionCalendar .ih-calendar-toolbar{order:3;display:flex;flex-direction:row;justify-content:space-between;margin-top:6px}
+ #commercialActionCalendar #calendarDetailPanel .ih-calendar-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ih-route-guide{justify-items:start}
+}
+</style><style id="ih-folio-updates">#ihNextOverview .ih-news-more{border-top:1px solid var(--edition-edge,#ddd5c4);padding:0 15px}
+#ihNextOverview .ih-news-more summary{padding:10px 0;color:var(--edition-ink,#332d25);font:650 13px/1.4 system-ui;cursor:pointer}
+.ih-news-more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;padding-bottom:7px}
+#ihNextOverview .ih-news-more-grid article{padding:12px 0;border-top:1px solid var(--edition-edge,#ddd5c4);min-width:0}
+#ihNextOverview .ih-news-more-grid h3{font:700 17px/1.23 var(--hub-display,system-ui);margin:3px 0;overflow-wrap:anywhere}
+#ihNextOverview .ih-news-more-grid .ih-news-button{min-height:30px;color:var(--edition-link,#832635)}
+#ihNextOverview .ih-watch-group-title{font-weight:700;margin:3px 0 4px}
+#ihNextOverview .ih-watch-archive{border-top:1px solid var(--edition-edge,#ddd5c4);padding-top:5px;margin-top:6px}
+#ihNextOverview .ih-watch-availability{font-size:11px;margin:7px 0 0}
+@media(max-width:600px){.ih-news-more-grid{grid-template-columns:1fr}}
 </style></body><!-- Third-party notices
 Tailwind CSS 3.4.17
 MIT License
