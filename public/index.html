@@ -10835,6 +10835,218 @@ function mountRankedRoutes() {
   paintRouteRanks(root,groups);
 }
 
+const weightBands = [
+  [0.5,'0–0.5'],[5,'>0.5–5'],[20,'>5–20'],[30,'>20–30'],
+  [70,'>30–70'],[150,'>70–150'],[500,'>150–500'],[Infinity,'>500'],[null,'Unknown']
+];
+const bandDelayTypes = ['DHL Controllable','DHL Uncontrollable','Customer Controllable'];
+let bandCache = null;
+let bandDirection = 'All';
+let bandSelection = -1;
+const bandSigned = new Intl.NumberFormat('en-PH',{signDisplay:'exceptZero',maximumFractionDigits:1});
+const bandPct = value => (100*value).toFixed(1)+'%';
+const bandMoney = value => newsMoney(value,true);
+const bandSlot = (month,windows) => windows.findIndex(({first,last})=>month>=first&&month<=last);
+
+function bandPeriods() {
+  const today = new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Manila'}).format(new Date());
+  const last = widgetAddMonths(today.slice(0,7),-1);
+  return [
+    {first:widgetAddMonths(last,-23),last:widgetAddMonths(last,-12)},
+    {first:widgetAddMonths(last,-11),last}
+  ];
+}
+function bandPeriodLabel({first,last}) {
+  return widgetRange(first+'-01',widgetAddDays(widgetAddMonths(last,1)+'-01',-1));
+}
+function buildWeightBandModel(all, windows, direction) {
+  const coverage = {pickup:new Set(), revenue:new Set()};
+  const groups = weightBands.map(()=>({awbs:[0,0],revenue:[0,0],customers:new Map(),lanes:new Map(),
+    onTime:[0,0],classified:[0,0],unclassified:[0,0],delays:[]}));
+  const scoped = [], weightByAwb = new Map();
+  for (const row of all) {
+    const pickup = widgetDate(row.PickupDate)?row.PickupDate.slice(0,7):'';
+    const commercial = widgetCommercialMonth(row);
+    const stopped = widgetDate(row.StopDate)?row.StopDate.slice(0,7):'';
+    const shipmentSlot = bandSlot(pickup,windows);
+    const revenueSlot = bandSlot(commercial,windows);
+    const serviceSlot = bandSlot(stopped,windows);
+    if (shipmentSlot>=0) coverage.pickup.add(pickup);
+    if (revenueSlot>=0) coverage.revenue.add(commercial);
+    if (shipmentSlot<0 && revenueSlot<0 && serviceSlot<0) continue;
+    if ((direction!=='All'&&row.Product!==direction)||!rowMatchesInsightHubGlobalFilters(row,{ignoreDateRange:true})) continue;
+    const awb = String(row.WaybillNumber||'').trim().toUpperCase();
+    const kg = n(row.Weight);
+    if(awb&&kg>0)weightByAwb.set(awb,Math.max(kg,weightByAwb.get(awb)||0));
+    scoped.push({row,awb,shipmentSlot,revenueSlot});
+  }
+  const bandOf = (row,awb) => {
+    const kg = weightByAwb.get(awb)||n(row.Weight);
+    return kg>0?weightBands.findIndex(([limit])=>kg<=limit):weightBands.length-1;
+  };
+  const seen = new Set();
+  for (const {row,awb,shipmentSlot,revenueSlot} of scoped) {
+    const group = groups[bandOf(row,awb)];
+    const count = shipmentSlot>=0&&awb&&!seen.has(shipmentSlot+'|'+awb);
+    if(count){seen.add(shipmentSlot+'|'+awb);group.awbs[shipmentSlot]++;}
+    const hasRevenue = revenueSlot>=0&&eligible(row)&&['Billed','Non-Billed','Unbilled'].includes(row.BilledStatus);
+    const amount = hasRevenue?n(row.BilledStatus==='Billed'?row.Revenue:row.PossibleRevenue):0;
+    if(hasRevenue)group.revenue[revenueSlot]+=amount;
+    if(!count&&!amount)continue;
+    for (const [map,label] of [[group.customers,row.CustomerName||'Unknown customer'],[group.lanes,row.Lane||'Unknown lane']]) {
+      if(!map.has(label))map.set(label,{awbs:[0,0],revenue:[0,0]});
+      const detail=map.get(label);
+      if(count)detail.awbs[shipmentSlot]++;
+      if(hasRevenue)detail.revenue[revenueSlot]+=amount;
+    }
+  }
+  if(window.ihLaneAlertLeaves){
+    const rows=scoped.map(({row})=>row);
+    for(const slot of [0,1]) {
+      const delivered=window.ihLaneAlertLeaves(rows,row=>widgetDate(row.StopDate)&&bandSlot(row.StopDate.slice(0,7),windows)===slot);
+      for(const row of delivered) {
+        const awb=String(row.WaybillNumber||'').trim().toUpperCase();
+        const group=groups[bandOf(row,awb)];
+        const category=row.OperationsCategory;
+        if(category==='On Time'){group.onTime[slot]++;group.classified[slot]++;}
+        else if(bandDelayTypes.includes(category)){
+          group.classified[slot]++;
+          if(slot===1)group.delays.push(row);
+        }else group.unclassified[slot]++;
+      }
+    }
+  }
+  const observed = kind=>windows.map(({first})=>Array.from({length:12},(_,i)=>widgetAddMonths(first,i)).filter(month=>coverage[kind].has(month)).length);
+  return {groups, windows, pickupCoverage:observed('pickup'), revenueCoverage:observed('revenue'),
+    total:groups.reduce((sum,group)=>sum+group.awbs[1],0)};
+}
+
+function bandDrivers(map, revenueComparable, shipmentComparable) {
+  const sorted = [...map].map(([label,data])=>({label,awbs:data.awbs[1]-data.awbs[0],revenue:data.revenue[1]-data.revenue[0],
+    activity:data.awbs[1],currentRevenue:data.revenue[1]})).sort((a,b)=>
+    (revenueComparable?Math.abs(b.revenue)-Math.abs(a.revenue):0)||
+    (shipmentComparable?Math.abs(b.awbs)-Math.abs(a.awbs):0)||b.activity-a.activity||Math.abs(b.currentRevenue)-Math.abs(a.currentRevenue)||a.label.localeCompare(b.label));
+  return sorted;
+}
+function bandDetails(group, revenueComparable, shipmentComparable) {
+  const detailList=(title,map)=>{
+    const rows=bandDrivers(map,revenueComparable,shipmentComparable);
+    return '<section><h3>'+title+'</h3>'+(rows.length?'<ul>'+rows.slice(0,5).map(item=>
+      '<li><span>'+esc(item.label)+'</span><strong>'+esc(revenueComparable?bandMoney(item.revenue):newsMoney(item.currentRevenue))+
+      '<small>'+esc(shipmentComparable?bandSigned.format(item.awbs):number(item.activity))+' AWBs</small></strong></li>').join('')+'</ul>':
+      '<p>No pickup or revenue records for this band.</p>')+(rows.length>5?'<p>Top 5 of '+number(rows.length)+'</p>':'')+'</section>';
+  };
+  const delayed=group.delays;
+  return '<div class="ih-band-drivers">'+detailList('Customers',group.customers)+detailList('Lanes',group.lanes)+'</div>'+
+    '<p class="ih-band-service-note">'+number(group.unclassified[1])+' deliveries without a recognized service classification.</p>'+
+    (delayed.length?'<details class="ih-band-delays"><summary>View delays ('+number(delayed.length)+')</summary>'+
+      '<div class="ih-band-delay-summary">'+bandDelayTypes.map(type=>'<span>'+esc(type)+' <b>'+
+      number(delayed.filter(row=>row.OperationsCategory===type).length)+'</b></span>').join('')+'</div>'+
+      '<div class="ih-band-affected" tabindex="0" role="region" aria-label="Delayed shipments by category"><ul>'+
+      delayed.slice().sort((a,b)=>b.StopDate.localeCompare(a.StopDate)).map(row=>'<li><span>'+esc(row.WaybillNumber)+' · '+esc(row.CustomerName||'Unknown customer')+
+      '<small>'+esc(row.Lane||'Unknown lane')+' · '+esc(row.StopDate)+'</small></span><span>'+esc(row.OperationsCategory)+
+      (row.OperationsDescription?'<small>'+esc(row.OperationsDescription)+'</small>':'')+'</span></li>').join('')+
+      '</ul></div></details>':'');
+}
+function paintWeightBands(root, model) {
+  const {groups,windows,pickupCoverage,revenueCoverage,total} = model;
+  const shipmentComparable=pickupCoverage.every(count=>count===12);
+  const priorTotal=groups.reduce((sum,group)=>sum+group.awbs[0],0);
+  const revenueComparable=revenueCoverage.every(count=>count===12);
+  root.querySelector('.ih-band-period').textContent='Current '+bandPeriodLabel(windows[1])+' · Prior '+bandPeriodLabel(windows[0]);
+  const insight=root.querySelector('.ih-band-finding');
+  insight.hidden=true;
+  const ranked=groups.map((group,index)=>({group,index,delta:group.revenue[1]-group.revenue[0]}))
+    .filter(item=>item.index<8&&Math.abs(item.delta)>=3000).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
+  if(revenueComparable&&ranked.length) {
+    const {group,index,delta}=ranked[0];
+    const driver=bandDrivers(group.customers,true,shipmentComparable).find(item=>Math.sign(item.revenue)===Math.sign(delta));
+    insight.textContent=weightBands[index][1]+' kg '+(delta<0?'lost ':'added ')+newsMoney(Math.abs(delta))+' in commercial revenue'+
+      (driver?' · Largest same-direction customer change: '+driver.label+' ('+bandMoney(driver.revenue)+')':'')+' ↘';
+    insight.dataset.bandIndex=index;
+    insight.hidden=false;
+  } else if(shipmentComparable) {
+    const item=groups.map((group,index)=>({index,delta:group.awbs[1]-group.awbs[0]})).filter(item=>item.index<8)
+      .sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta))[0];
+    if(item.delta) {
+      insight.textContent=weightBands[item.index][1]+' kg had the largest shipment change ('+bandSigned.format(item.delta)+' AWBs) ↘';
+      insight.dataset.bandIndex=item.index;
+      insight.hidden=false;
+    }
+  }
+  const coverage=root.querySelector('.ih-band-coverage');
+  coverage.hidden=shipmentComparable&&revenueComparable;
+  coverage.textContent='Observed months, current / prior · Pickups '+pickupCoverage[1]+'/12 and '+pickupCoverage[0]+'/12'+
+    ' · Revenue '+revenueCoverage[1]+'/12 and '+revenueCoverage[0]+'/12. Changes require 12 observed months on both sides for that measure.';
+  root.querySelector('tbody').innerHTML=groups.map((group,index)=>{
+    if(index===8&&!group.awbs.some(Boolean)&&!group.revenue.some(Boolean)&&!group.classified.some(Boolean)&&!group.unclassified.some(Boolean))return '';
+    const [prior,current]=group.awbs;
+    const share=total?current/total:0;
+    const mixChange=shipmentComparable&&total&&priorTotal?' · '+bandSigned.format(100*(share-prior/priorTotal))+' pp':'';
+    const shipmentDelta=current-prior;
+    const revenueDelta=group.revenue[1]-group.revenue[0];
+    const opened=bandSelection===index;
+    const cls=value=>value<0?'ih-band-down':value>0?'ih-band-up':'';
+    return '<tr><th scope="row"><button type="button" data-band-index="'+index+'" aria-expanded="'+opened+'">'+esc(weightBands[index][1])+
+      (index<8?' <span>kg</span>':'')+' <b aria-hidden="true">'+(opened?'−':'+')+'</b></button></th>'+
+      '<td data-label="Shipments"><strong>'+number(current)+'</strong><small>'+ (total?bandPct(share):'—')+
+      ' of AWBs'+mixChange+'</small><span class="ih-band-mix" aria-hidden="true"><i style="width:'+100*share+'%"></i></span></td>'+
+      '<td data-label="Shipment change"><strong class="'+(shipmentComparable?cls(shipmentDelta):'')+'">'+
+      (shipmentComparable?bandSigned.format(shipmentDelta)+' AWBs':'—')+'</strong><small>'+
+      (shipmentComparable?(prior?bandSigned.format(100*shipmentDelta/prior)+'%':current?'New activity':'No activity'):'Incomplete comparison')+
+      '</small></td><td data-label="Commercial revenue"><strong>'+esc(newsMoney(group.revenue[1]))+'</strong><small class="'+
+      (revenueComparable?cls(revenueDelta):'')+'">'+(revenueComparable?esc(bandMoney(revenueDelta)):'Incomplete comparison')+'</small></td>'+
+      '<td data-label="On-time delivery"><strong>'+(group.classified[1]?bandPct(group.onTime[1]/group.classified[1]):'—')+
+      '</strong><small>'+number(group.classified[1])+' classified'+(group.classified[1]&&group.classified[1]<20?' · Low sample':'')+
+      '</small></td></tr>'+
+      (opened?'<tr class="ih-band-detail"><td colspan="5">'+bandDetails(group,revenueComparable,shipmentComparable)+'</td></tr>':'');
+  }).join('');
+}
+function mountWeightBands() {
+  const grid=document.querySelector('#ws-portfolio .ih-workspace-grid');
+  if(!grid)return;
+  let root=q('ihWeightBands');
+  if(!root){
+    root=document.createElement('section');
+    root.id='ihWeightBands';
+    root.setAttribute('aria-labelledby','ihBandTitle');
+    root.innerHTML='<div class="ih-band-head"><div><h2 id="ihBandTitle">Weight band analysis</h2><span class="ih-band-period"></span></div>'+
+      '<label>Direction <select><option>All</option><option>OB</option><option>IB</option><option>DOM</option><option>3C</option></select></label></div>'+
+      '<button type="button" class="ih-band-finding" hidden></button><p class="ih-band-coverage" role="status" hidden></p>'+
+      '<table aria-label="Weight bands by shipments, commercial revenue and service"><thead><tr><th scope="col">Weight band</th>'+ 
+      '<th scope="col">Shipments / mix</th><th scope="col">Shipment change</th><th scope="col">Commercial revenue</th><th scope="col">On-time delivery</th></tr></thead><tbody></tbody></table>'+
+      '<details class="ih-band-method"><summary>Metric definitions</summary><p>Uses 12 completed months in Philippine time and the preceding 12. Customer, product, lane, billing and other non-date filters apply. The periods are independent of the dashboard date filters.</p>'+
+      '<p>Weight uses billed weight with an operations-weight fallback. Where an AWB has multiple reported weights in scope, the highest positive weight assigns its band. Bands include their upper boundary. Missing or zero weight goes to Unknown.</p>'+
+      '<p>Shipments count distinct AWBs by pickup month. Commercial revenue uses commercial month and includes billed plus eligible estimated revenue. Service uses delivery month and counts on-time AWBs among recognized service classifications. Fewer than 20 classified deliveries is labeled low sample.</p></details>';
+    const anchor=[...grid.children].find(node=>node.querySelector('#table-billed-weight-heatmap'))||grid.lastElementChild;
+    if(anchor)anchor.after(root);else grid.append(root);
+    root.querySelector('select').addEventListener('change',event=>{
+      bandDirection=event.target.value;
+      bandSelection=-1;
+      mountWeightBands();
+    });
+    root.addEventListener('click',event=>{
+      const button=event.target.closest('[data-band-index]');
+      if(!button)return;
+      const index=Number(button.dataset.bandIndex);
+      bandSelection=button.classList.contains('ih-band-finding')?index:bandSelection===index?-1:index;
+      paintWeightBands(root,bandCache.model);
+      root.querySelector('tbody [data-band-index="'+index+'"]')?.focus({preventScroll:!button.classList.contains('ih-band-finding')});
+    });
+  }
+  const f=snapshot();
+  const select=root.querySelector('select');
+  const preset=f.product!=='All'?f.product:bandDirection;
+  select.disabled=f.product!=='All';
+  if(![...select.options].some(option=>option.value===preset))select.add(new Option(preset,preset));
+  select.value=preset;
+  const windows=bandPeriods();
+  const key=JSON.stringify([window.__ihDatasetRevision||0,window.__ihGlobalFilterRevision||0,source().length,windows,f,preset]);
+  if(bandCache?.key===key)return;
+  bandCache={key,model:buildWeightBandModel(source(),windows,preset)};
+  paintWeightBands(root,bandCache.model);
+}
+
 function renderOverview(){
   if(!q('ihNextOverview'))return;
   const model=getOverviewModel();
@@ -10889,6 +11101,7 @@ if(fileLabel){
 }
 if(key==='overview')renderOverview();
 if(key==='contents')mountRankedRoutes();
+if(key==='portfolio')mountWeightBands();
 }
 function schedule(){cancelAnimationFrame(raf);raf=requestAnimationFrame(sync);}
 function boot(){if(!document.querySelector('.ih-clean-host')){setTimeout(boot,50);return;}document.body.classList.add('ih-next-ready','ih-studio-rebuilt');mountChrome();mountDialogs();mountOverview();mountRevenuePanel();const original=window.renderDashboard;if(typeof original==='function'){window.renderDashboard=function(){const result=original.apply(this,arguments);schedule();return result;};}sync();}
@@ -13400,6 +13613,56 @@ html body #ihCustomerReview form.ih-review-form :is(input,select,textarea):focus
 #ihNextOverview .ih-watch-archive{border-top:1px solid var(--edition-edge,#ddd5c4);padding-top:5px;margin-top:6px}
 #ihNextOverview .ih-watch-availability{font-size:11px;margin:7px 0 0}
 @media(max-width:600px){.ih-news-more-grid{grid-template-columns:1fr}}
+</style><style id="ih-weight-band-style">#ihWeightBands{min-width:0;padding:22px 24px;background:var(--edition-white,#fff)!important;border:1px solid var(--edition-edge,#ddd)!important;border-radius:10px!important;box-shadow:none!important}
+#ihWeightBands [hidden]{display:none!important}
+.ih-band-head{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:13px}
+.ih-band-head h2{margin:0 0 5px;font:750 25px/1.15 var(--hub-display,system-ui)}
+.ih-band-head label{display:grid;gap:3px;font:650 12px system-ui}
+.ih-band-head select{min-height:34px;padding:4px 8px;background:var(--edition-white,#fff);color:inherit;border:1px solid var(--edition-edge,#ddd);border-radius:4px}
+#ihWeightBands p,.ih-band-method{color:var(--edition-muted,#525651);font:500 12px/1.45 system-ui;margin:0}
+#ihWeightBands .ih-band-finding{display:block;width:100%;text-align:left;background:var(--edition-soft,#fff8db);border-left:3px solid #c39516;padding:11px 12px;margin-bottom:10px;color:inherit;font:700 14px/1.4 system-ui}
+#ihWeightBands .ih-band-coverage{margin:5px 0 11px}
+#ihWeightBands table{border-collapse:collapse;width:100%;table-layout:fixed;font-variant-numeric:tabular-nums}
+#ihWeightBands th,#ihWeightBands td{border-bottom:1px solid var(--edition-edge,#ddd);padding:9px 7px;text-align:right;vertical-align:top}
+#ihWeightBands th:first-child{text-align:left}
+#ihWeightBands thead th{font:700 12px/1.4 system-ui}
+#ihWeightBands tbody th button{font:750 14px/1.4 system-ui;text-align:left;background:none;color:inherit;min-height:34px;padding:3px 0}
+#ihWeightBands tbody th button b{color:#a37813;margin-left:5px}
+#ihWeightBands td strong{font:720 15px/1.3 system-ui}
+#ihWeightBands small{display:block;font:500 11px/1.4 system-ui;color:var(--edition-muted,#525651)}
+#ihWeightBands .ih-band-up{color:#08704f}
+#ihWeightBands .ih-band-down{color:#a41c2c}
+.ih-band-mix{display:block;width:72px;max-width:100%;height:3px;background:var(--edition-edge,#deddd4);margin:5px 0 0 auto}
+.ih-band-mix i{display:block;background:#a77a13;height:100%}
+#ihWeightBands .ih-band-detail td{background:var(--edition-soft,#f6f4ec);text-align:left;padding:13px 15px}
+.ih-band-drivers{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.ih-band-drivers h3{margin:0 0 5px}
+.ih-band-drivers ul,.ih-band-affected ul{list-style:none;padding:0;margin:0 0 6px}
+.ih-band-drivers li,.ih-band-affected li{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--edition-edge,#ddd);padding:5px 0;overflow-wrap:anywhere}
+.ih-band-drivers li strong{text-align:right}
+.ih-band-delay-summary{display:flex;flex-wrap:wrap;gap:7px 18px;margin:8px 0;font-size:12px}
+.ih-band-affected{max-height:220px;overflow:auto;font-size:12px}
+.ih-band-delays summary,.ih-band-method summary{cursor:pointer;font-weight:730;margin:8px 0}
+#ihWeightBands :focus-visible{outline:2px solid #a37813;outline-offset:2px}
+html.dark #ihWeightBands .ih-band-up{color:#80dfb8}
+html.dark #ihWeightBands .ih-band-down{color:#ff9ca5}
+@media(max-width:650px){
+ #ihWeightBands{padding:15px}
+ .ih-band-head{align-items:start}
+ .ih-band-head h2{font-size:22px}
+ #ihWeightBands thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ #ihWeightBands :is(table,tbody){display:block}
+ #ihWeightBands tbody tr{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--edition-edge,#ddd);padding:5px 0}
+ #ihWeightBands tbody :is(th,td){border:0;text-align:left;padding:5px 3px}
+ #ihWeightBands tbody th,#ihWeightBands .ih-band-detail td{grid-column:1/-1}
+ #ihWeightBands tbody td[data-label]::before{content:attr(data-label);display:block;font:700 11px/1.4 system-ui;margin-bottom:3px}
+ .ih-band-mix{margin-left:0}
+ .ih-band-drivers{grid-template-columns:1fr;gap:12px}
+}
+#ihWeightBands{scroll-margin-top:100px}
+@media(max-width:650px){#ihWeightBands{scroll-margin-top:112px}}
+#ihWeightBands .ih-band-period{display:block;color:var(--edition-muted,#525651);font:500 12px/1.45 system-ui}
+#ihWeightBands .ih-band-coverage:not([hidden]),#ihWeightBands .ih-band-method p,#ihWeightBands .ih-band-service-note{display:block!important}
 </style></body><!-- Third-party notices
 Tailwind CSS 3.4.17
 MIT License
