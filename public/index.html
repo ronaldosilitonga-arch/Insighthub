@@ -4315,13 +4315,36 @@ function parseCOAFlag(value){
 const ihMonthNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function ihDateParts(year,month,day){year=Number(year);month=Number(month);day=Number(day);if(!Number.isInteger(year)||!Number.isInteger(month)||!Number.isInteger(day)||year<=1900||month<1||month>12||day<1||day>31)return null;const d=new Date(Date.UTC(year,month-1,day));if(d.getUTCFullYear()!==year||d.getUTCMonth()!==month-1||d.getUTCDate()!==day)return null;const iso=String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');return{isValid:()=>true,year:()=>year,month:()=>month-1,date:()=>day,format:function(p){if(p==='YYYY-MM-DD')return iso;if(p==='YYYY-MM')return iso.slice(0,7);if(p==='YYYY')return String(year);if(p==='MMMM')return ihMonthNames[month-1];return iso;}};}
 function parseValidDate(value){if(!value)return null;if(value instanceof Date&&!isNaN(value))return ihDateParts(value.getFullYear(),value.getMonth()+1,value.getDate());if(typeof value==='number'){const serialDay=Math.floor(value);const d=new Date(Date.UTC(1899,11,30)+serialDay*86400000);return ihDateParts(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate());}const str=String(value).trim();if(!str||str.includes('1900'))return null;let m=str.match(/^(\d{4})[-\/]([01]?\d)[-\/]([0-3]?\d)/);if(m)return ihDateParts(m[1],m[2],m[3]);m=str.match(/^([0-3]?\d)[-\/]([01]?\d)[-\/](\d{4})$/);if(m){const a=Number(m[1]),b=Number(m[2]);return b>12?ihDateParts(m[3],a,b):ihDateParts(m[3],b,a);}m=str.match(/^([0-3]?\d)-([A-Za-z]{3})-(\d{4})$/);if(m){const mon=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'].indexOf(m[2].toUpperCase())+1;if(mon)return ihDateParts(m[3],mon,m[1]);}const fallback=moment(str,[moment.ISO_8601,'DD/MM/YYYY','MM/DD/YYYY','YYYY-MM-DD','DD-MMM-YYYY','D/M/YYYY','M/D/YYYY'],true);return fallback.isValid()&&fallback.year()>1900?fallback:null;}
- function summarizeContentLettersOnly(value){
+// Normalize approved plural nouns after the existing description cleanup.
+const ihContentSingularNouns=new Map(Object.entries({
+ ACCESSORIES:'ACCESSORY', ADAPTERS:'ADAPTER', ASSEMBLIES:'ASSEMBLY', BATTERIES:'BATTERY',
+ BEARINGS:'BEARING', BOARDS:'BOARD', BRACKETS:'BRACKET', CABLES:'CABLE', CAPACITORS:'CAPACITOR',
+ CELLS:'CELL', CHIPS:'CHIP', CIRCUITS:'CIRCUIT', COMPONENTS:'COMPONENT', CONNECTORS:'CONNECTOR',
+ CONTROLLERS:'CONTROLLER', COVERS:'COVER', DEVICES:'DEVICE', DISPLAYS:'DISPLAY', FILTERS:'FILTER',
+ FITTINGS:'FITTING', FRAMES:'FRAME', GASKETS:'GASKET', HARNESSES:'HARNESS', HOUSINGS:'HOUSING',
+ KITS:'KIT', LABELS:'LABEL', LENSES:'LENS', MODULES:'MODULE', MOTORS:'MOTOR', PANELS:'PANEL',
+ PARTS:'PART', PUMPS:'PUMP', RELAYS:'RELAY', RESISTORS:'RESISTOR', SCREWS:'SCREW',
+ SENSORS:'SENSOR', SERVERS:'SERVER', SWITCHES:'SWITCH', TERMINALS:'TERMINAL',
+ TRANSFORMERS:'TRANSFORMER', VALVES:'VALVE', WASHERS:'WASHER'
+}));
+const ihContentAliases=new Map([
+ ['EYEGLASS FRAME','SPECTACLE FRAME'],
+ ['EYE GLASS FRAME','SPECTACLE FRAME'],
+ ['EYEGLASSES FRAME','SPECTACLE FRAME'],
+ ['SPECTACLES FRAME','SPECTACLE FRAME']
+]);
+function summarizeContentLettersOnly(value){
  let t=String(value==null?'':value).toUpperCase().replace(/[\r\n\t]+/g,' ').trim();
  t=t.replace(/\b(?=[A-Z0-9._#\-]*\d)[A-Z0-9._#\-]+\b/g,' ');
  t=t.replace(/[^A-Z]+/g,' ').replace(/\s+/g,' ').trim();
  t=t.replace(/\b(?:P N|PART NO|PART NUMBER|MODEL NO|MODEL NUMBER|ITEM NO|ITEM NUMBER|REF NO|REFERENCE NO)\b/g,' ');
  t=t.replace(/\b(?:PCS?|PIECES?|CTNS?|CARTONS?|PKGS?|PACKAGES?|PACKS?|SETS?|UNITS?)\b/g,' ').replace(/\s+/g,' ').trim();
- return t||'UNSPECIFIED CONTENT';
+ if(!t)return 'UNSPECIFIED CONTENT';
+ const words=t.split(' ');
+ const last=words.length-1;
+ words[last]=ihContentSingularNouns.get(words[last])||words[last];
+ const label=words.join(' ');
+ return ihContentAliases.get(label)||label;
 }
 function normalizePartyTokens(value){
  const noise=new Set(['INC','INCORPORATED','CORP','CORPORATION','COMPANY','CO','LTD','LIMITED','LLC','PLC','PTE','PTY','GMBH','BV','SA','SAS','AG','NV','SERVICE','SERVICES']);
@@ -5341,23 +5364,15 @@ function buildTradeLaneContentModel(fy){
  const months=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
  // Always reserve Jan-Dec columns. Completed months use Billed + Non-Billed; the latest available running month also includes Eligible Unbilled once. Future months stay blank.
  let rows=yearRows.filter(r=>r.BilledStatus==='Billed'||r.BilledStatus==='Non-Billed'||(r.BilledStatus==='Unbilled'&&commercialMonth(r)===latestYM&&eligibleUnbilled(r)));
- function contentTokens(v){return String(v||'').split(/\s+/).filter(Boolean).filter(t=>t.length>1).map(t=>t.length>4&&/S$/.test(t)&&!/(SS|US|IS)$/.test(t)?t.slice(0,-1):t);}
- function compactContentName(v){return contentTokens(v).join('');}
- function editDistance(a,b){if(a===b)return 0;let previous=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const current=[i];for(let j=1;j<=b.length;j++){const cost=a[i-1]===b[j-1]?0:1;current[j]=Math.min(current[j-1]+1,previous[j]+1,previous[j-1]+cost);}previous=current;}return previous[b.length];}
- function characterSimilarity(a,b){const ca=compactContentName(a),cb=compactContentName(b),maxLen=Math.max(ca.length,cb.length);return maxLen?1-(editDistance(ca,cb)/maxLen):1;}
- function wordSimilarity(a,b){const aa=new Set(contentTokens(a)),bb=new Set(contentTokens(b));if(!aa.size&&!bb.size)return 1;let common=0;aa.forEach(x=>{if(bb.has(x))common++;});return common/Math.max(aa.size,bb.size);}
- function contentSimilarity(a,b){const ca=compactContentName(a),cb=compactContentName(b);if(ca===cb)return 1;if(Math.min(ca.length,cb.length)<6)return 0;const wordScore=wordSimilarity(a,b),charScore=characterSimilarity(a,b);return wordScore>=0.80&&charScore>=0.88?(wordScore+charScore)/2:0;}
- function clustersFor(records){const stats={};records.forEach(x=>{if(!stats[x.Content])stats[x.Content]={Shipments:0,Kilos:0};stats[x.Content].Shipments++;stats[x.Content].Kilos+=x.Weight;});const names=Object.keys(stats).sort((a,b)=>stats[b].Kilos-stats[a].Kilos||stats[b].Shipments-stats[a].Shipments||a.localeCompare(b)),clusters=[],index=new Map();names.forEach(name=>{const compact=compactContentName(name),prefix=compact.slice(0,4),candidates=index.get(prefix)||[];let best=null,bestScore=0;candidates.forEach(cluster=>{const anchorCompact=compactContentName(cluster.Label);if(Math.abs(compact.length-anchorCompact.length)>Math.max(3,Math.ceil(Math.max(compact.length,anchorCompact.length)*0.12)))return;const score=contentSimilarity(cluster.Label,name);if(score>bestScore){bestScore=score;best=cluster;}});if(best&&bestScore>=0.84)best.Members.push(name);else{const c={Label:name,Members:[name]};clusters.push(c);if(!index.has(prefix))index.set(prefix,[]);index.get(prefix).push(c);}});clusters.forEach(c=>{c.MemberSet=new Set(c.Members);});return clusters;}
  function revenueValue(r){if(r.BilledStatus==='Billed')return Number(r.Revenue)||0;if(r.BilledStatus==='Non-Billed'||r.BilledStatus==='Unbilled')return Number(r.PossibleRevenue)||0;return 0;}
  const awbMap=new Map();rows.forEach((r,i)=>{const ym=commercialMonth(r);if(!months.includes(ym))return;const waybill=String(r.WaybillNumber||'').trim(),key=(waybill||'ROW-'+i)+'|'+ym,full=String(r.CustomerName||'Unknown Customer').trim()||'Unknown Customer',short=(typeof aiShortName==='function'?aiShortName(full):full)||full,product=String(r.Product||'Unknown Product').trim()||'Unknown Product',content=summarizeContentLettersOnly(r.RawContents||r.Commodity||''),lane=String(r.Lane||'Unknown Lane').trim()||'Unknown Lane',party=String(r.PartyName||'Unknown Shipper / Consignee').trim()||'Unknown Shipper / Consignee',weight=Number(r.Weight)||0,revenue=revenueValue(r);if(!awbMap.has(key))awbMap.set(key,{CustomerFull:full,CustomerShort:short,Territory:String(r.SalesTerritory||'Unknown Territory'),Product:product,Content:content,Lane:lane,Party:party,Weight:weight,Revenue:revenue,Month:ym,Waybill:waybill||key});else{const x=awbMap.get(key);x.Weight=Math.max(x.Weight,weight);x.Revenue=Math.max(x.Revenue,revenue);if(x.Content==='UNSPECIFIED CONTENT'&&content!=='UNSPECIFIED CONTENT')x.Content=content;if(x.Lane==='Unknown Lane'&&lane!=='Unknown Lane')x.Lane=lane;if(x.Party==='Unknown Shipper / Consignee'&&party!=='Unknown Shipper / Consignee')x.Party=party;}});
- const awbs=[...awbMap.values()],clusterLookup={};const grouped={};awbs.forEach(x=>{const k=x.CustomerFull+'\u0001'+x.Product;if(!grouped[k])grouped[k]=[];grouped[k].push(x);});Object.keys(grouped).forEach(k=>{clustersFor(grouped[k]).forEach(c=>c.Members.forEach(m=>clusterLookup[k+'\u0001'+m]=c.Label));});
- return {year,months,awbs,clusterLookup};
+ return {year,months,awbs:[...awbMap.values()]};
 }
 function renderProductContentMix(){
  const tableEl=document.getElementById('table-product-content'),emptyEl=document.getElementById('productContentEmptyState'),metricEl=document.getElementById('contentMetricSelector');if(!tableEl||!emptyEl)return;
  if(metricEl&&!metricEl.dataset.bound){metricEl.dataset.bound='1';metricEl.addEventListener('change',()=>renderProductContentMix());}
  const metric=metricEl?metricEl.value:'Weight',byProduct=ihGetFilterSnapshot().customer!=='All';
- const {year,months,awbs,clusterLookup}=buildTradeLaneContentModel(ihGetFilterSnapshot().year);
+ const {year,months,awbs}=buildTradeLaneContentModel(ihGetFilterSnapshot().year);
  const period=document.getElementById('productContentPeriodLabel');if(period)period.textContent='Commercial year '+year+' · '+(metric==='Weight'?'kg':metric==='Shipments'?'AWBs':'EUR')+' · Month filter does not apply';
  function metricValue(x){return metric==='Shipments'?1:metric==='Revenue'?x.Revenue:x.Weight;}
  function newNode(entity,level,full){const n={Entity:entity,Level:level,FullName:full||entity,Total:0,_childrenMap:new Map()};months.forEach(m=>n[m]=0);return n;}
@@ -5365,7 +5380,7 @@ function renderProductContentMix(){
  function add(node,month,value){node[month]=(node[month]||0)+value;node.Total+=value;}
  const roots=new Map();awbs.forEach(x=>{
   const value=metricValue(x);if(!value)return;
-  const cluster=clusterLookup[x.CustomerFull+'\u0001'+x.Product+'\u0001'+x.Content]||x.Content;
+  const cluster=x.Content;
   let map=roots;
   if(!byProduct){
    const c=child(map,'C|'+x.CustomerFull,x.CustomerShort,0,x.CustomerFull);add(c,x.Month,value);map=c._childrenMap;
@@ -7558,13 +7573,13 @@ window.InsightHubPerformance={
 
  function exportContent(){
   const metric=q('contentMetricSelector')?.value||'Weight';
-  const {year,months,awbs,clusterLookup}=buildTradeLaneContentModel(ihGetFilterSnapshot().year);
+  const {year,months,awbs}=buildTradeLaneContentModel(ihGetFilterSnapshot().year);
   const periods=months.map(m=>({key:m,label:moment(m+'-01').format('MMM YYYY')}));
   const fields=exportHierarchyFields(['Territory','Customer','Product','Content','Lane','Shipper/Consignee']);
   const records=awbs.map(awb=>({
    SalesTerritory:awb.Territory,CustomerName:awb.CustomerFull,Product:awb.Product,Lane:awb.Lane,
    PartyName:awb.Party,WaybillNumber:awb.Waybill,Weight:awb.Weight,Revenue:awb.Revenue,Month:awb.Month,
-   ContentSummaryLabel:clusterLookup[[awb.CustomerFull,awb.Product,awb.Content].join('\u0001')]||awb.Content
+   ContentSummaryLabel:awb.Content
   }));
   const rows=aggregateLeaves(records,periods,fields,
    row=>metric==='Shipments'?1:metric==='Revenue'?row.Revenue:row.Weight,row=>row.Month);
@@ -8911,6 +8926,148 @@ function reviewOperationsSlide(ops,selected,flow){
   ' delivered AWBs</span></div><div class="ih-review-op-contributors">'+cards+'</div>';
 }
 
+const reviewActionColumns=['Action','Owner','Due date','Status'];
+let reviewTopicHelpId=0;
+
+function addReviewTopic(list){
+  const topic=document.createElement('fieldset');
+  topic.className='ih-review-topic';
+  topic.innerHTML='<legend>Additional topic</legend><div class="ih-review-topic-heading">'+
+    '<label>Title <input data-topic-title maxlength="72" placeholder="e.g. Chengdu pickup follow-up"></label>'+
+    '<label>Format <select data-topic-format><option value="list">List</option>'+
+    '<option value="actions">Action plan</option><option value="table">Table</option></select></label>'+
+    '<button type="button" class="ih-review-topic-button" data-topic-remove aria-label="Remove topic">Remove</button></div>'+
+    '<label data-topic-list-field>List items <textarea data-topic-list rows="3" placeholder="One item per line"></textarea></label>'+
+    '<div data-topic-actions hidden><div class="ih-review-action-rows"></div>'+
+    '<button type="button" class="ih-review-topic-button" data-topic-add-row>+ Add action</button></div>'+
+    '<label data-topic-table-field hidden>Table <textarea data-topic-table rows="4"></textarea>'+
+    '<small>Paste 2 to 5 columns from Excel or Sheets, including the header row.</small></label>';
+  list.append(topic);
+  const title=topic.querySelector('[data-topic-title]');
+  const format=topic.querySelector('[data-topic-format]');
+  const actions=topic.querySelector('[data-topic-actions]');
+  const rows=actions.querySelector('.ih-review-action-rows');
+  const tableInput=topic.querySelector('[data-topic-table]');
+  const tableHelp=topic.querySelector('[data-topic-table-field] small');
+  tableHelp.id='ih-review-paste-help-'+String(++reviewTopicHelpId);
+  tableInput.setAttribute('aria-describedby',tableHelp.id);
+  function addRow(focus=false){
+    const row=document.createElement('div');
+    row.className='ih-review-action-row';
+    row.innerHTML='<label>Action <input maxlength="120" data-action-value></label>'+
+      '<label>Owner <input maxlength="48" data-action-value></label>'+
+      '<label>Due date <input type="date" data-action-value></label>'+
+      '<label>Status <select data-action-value><option value="">—</option><option>Open</option>'+
+      '<option>In progress</option><option>Blocked</option><option>Done</option></select></label>'+
+      '<button type="button" class="ih-review-topic-button" aria-label="Remove action">×</button>';
+    rows.append(row);
+    row.querySelector('button').onclick=()=>{
+      row.remove();
+      if(!rows.children.length)addRow();
+      actions.querySelector('[data-topic-add-row]').focus();
+    };
+    if(focus)row.querySelector('input').focus();
+  }
+  addRow();
+  actions.querySelector('[data-topic-add-row]').onclick=()=>addRow(true);
+  format.onchange=()=>{
+    topic.querySelector('[data-topic-list-field]').hidden=format.value!=='list';
+    topic.querySelector('[data-topic-table-field]').hidden=format.value!=='table';
+    actions.hidden=format.value!=='actions';
+  };
+  topic.querySelector('[data-topic-remove]').onclick=()=>{
+    topic.remove();
+    list.parentElement.querySelector('[data-review-add-topic]').focus();
+  };
+  title.focus();
+}
+
+function reviewPastedRows(value){
+  const text=value.replace(/\r\n?/g,'\n').replace(/\n+$/,'');
+  const cell=/("(?:[^"]|"")*"|[^\t\n]*)(\t|\n|$)/gy;
+  const rows=[];
+  let row=[];
+  while(cell.lastIndex<text.length){
+    const match=cell.exec(text);
+    if(!match)break;
+    const [,value,separator]=match;
+    row.push((value.startsWith('"')&&value.endsWith('"')?value.slice(1,-1).replace(/""/g,'"'):value).trim().replace(/\s+/g,' '));
+    if(separator!=='\t'){
+      rows.push(row);
+      row=[];
+    }
+  }
+  if(row.length)rows.push([...row,'']);
+  return rows.filter(row=>row.some(Boolean));
+}
+
+function readReviewTopics(list){
+  return [...list.children].map((topic,i)=>{
+    const title=topic.querySelector('[data-topic-title]').value.trim();
+    const format=topic.querySelector('[data-topic-format]').value;
+    const message=text=>new Error('Topic '+(i+1)+' · '+text);
+    if(!title)throw message('Enter a title.');
+    if(format==='list'){
+      const items=topic.querySelector('[data-topic-list]').value.split(/\r?\n/)
+        .map(line=>line.trim().replace(/^[-•]\s+/,'')).filter(Boolean);
+      if(!items.length)throw message('Enter at least one list item.');
+      if(items.some(item=>item.length>200))throw message('Keep each list item to 200 characters.');
+      return {title,format,rows:items};
+    }
+    if(format==='actions'){
+      const rows=[...topic.querySelectorAll('.ih-review-action-row')].map(row=>
+        [...row.querySelectorAll('[data-action-value]')].map(input=>input.value.trim())
+      ).filter(row=>row.some(Boolean));
+      if(!rows.length||rows.some(row=>!row[0]))throw message('Enter an action for each filled row.');
+      rows.forEach(row=>{
+        if(row[2])row[2]=new Intl.DateTimeFormat('en',{dateStyle:'medium',timeZone:'UTC'}).format(widgetUTC(row[2]));
+      });
+      return {title,format,headers:reviewActionColumns,rows};
+    }
+    const [headers=[],...rows]=reviewPastedRows(topic.querySelector('[data-topic-table]').value);
+    if(headers.length<2||headers.length>5||headers.some(label=>!label)||!rows.length||
+       rows.some(row=>row.length>headers.length)){
+      throw message('Paste a header row and data with 2 to 5 columns.');
+    }
+    if(headers.some(label=>label.length>40)||rows.some(row=>row.some(cell=>cell.length>96))){
+      throw message('Keep headers to 40 characters and table cells to 96 characters.');
+    }
+    return {title,format,headers,rows:rows.map(row=>headers.map((_,index)=>row[index]||''))};
+  });
+}
+
+function reviewTopicSlides(topics){
+  return topics.flatMap(({title,format,headers,rows},topicIndex)=>{
+    const pageSize=format==='list'?6:format==='actions'?5:3;
+    const pages=[];
+    let entries=[],lines=0;
+    const lineCount=(text,width)=>Math.max(1,Math.ceil(text.length/width));
+    for(const row of rows){
+      // Allow for wide glyphs, wrapping at word boundaries and row padding on fixed-size slides.
+      const cost=1+(format==='list'?lineCount(row,50):Math.max(...row.map((cell,i)=>
+        lineCount(cell,format==='actions'?(i===0?25:10):Math.floor(60/headers.length)))));
+      if(entries.length&&(entries.length===pageSize||lines+cost>16)){
+        pages.push(entries);
+        entries=[];
+        lines=0;
+      }
+      entries.push(row);
+      lines+=cost;
+    }
+    pages.push(entries);
+    return pages.map((entries,page)=>{
+      const body=headers?'<div class="ih-review-topic-table ih-review-topic-'+format+'"><table><thead><tr>'+
+        headers.map(text=>'<th scope="col">'+esc(text)+'</th>').join('')+'</tr></thead><tbody>'+
+        entries.map(row=>'<tr>'+row.map((text,i)=>i===0?
+          '<th scope="row">'+esc(text||'—')+'</th>':'<td>'+esc(text||'—')+'</td>').join('')+'</tr>').join('')+
+        '</tbody></table></div>':
+        '<ul class="ih-review-topic-list">'+entries.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul>';
+      const suffix=pages.length>1?' · '+(page+1)+' / '+pages.length:'';
+      return ['closing-topic-'+topicIndex+'-'+page,title+suffix,'Next actions',title,body,pages.length>1?(page+1)+' of '+pages.length:''];
+    });
+  });
+}
+
 function reviewSlides(model,selectedSlides,meeting,metrics){
   const firstMetric=metrics[0]?.[0];
   const summaryTitle=firstMetric?reviewHeadline(model,firstMetric):'Performance summary';
@@ -9087,9 +9244,19 @@ function reviewSlides(model,selectedSlides,meeting,metrics){
     esc(meeting.action||'Agree the priority to address before the next review.')+'</div><dl><div><dt>Owner</dt><dd>'+esc(owner)+
     '</dd></div><div><dt>Due date</dt><dd>'+esc(due)+'</dd></div></dl></div>';
   if(selectedSlides.has('cover'))chosen.unshift(['cover','Cover','Shipment performance',title,cover,'']);
-  if(selectedSlides.has('closing'))chosen.push(['closing','Next actions','Decision and follow-up','What happens next',closing,'']);
+  if(selectedSlides.has('closing')){
+    if(!meeting.topics.length||meeting.action||meeting.owner||meeting.due){
+      chosen.push(['closing','Next actions','Decision and follow-up','What happens next',closing,'']);
+    }
+    chosen.push(...reviewTopicSlides(meeting.topics));
+  }
   if(selectedSlides.has('thanks'))chosen.push(['thanks','Thank you','Business Review','Thank you',cover,'']);
-  const topics=chosen.filter(([key])=>key!=='cover'&&key!=='thanks');
+  const firstAction=chosen.findIndex(([key])=>key==='closing'||key.startsWith('closing-topic-'));
+  const topics=chosen.flatMap(([key,chapter],i)=>{
+    if(key==='cover'||key==='thanks')return [];
+    if(key==='closing'||key.startsWith('closing-topic-'))return i===firstAction?[[key,'Next actions']]:[];
+    return [[key,chapter]];
+  });
   if(selectedSlides.has('agenda')&&topics.length){
     const position=chosen[0]?.[0]==='cover'?1:0;
     const items=topics.map(([key,chapter])=>{
@@ -9100,7 +9267,7 @@ function reviewSlides(model,selectedSlides,meeting,metrics){
       '<div class="ih-review-agenda"><div class="ih-review-agenda-scope"><strong>'+esc(flowLabel)+'</strong></div><ol'+(topics.length>5?' class="ih-review-agenda-wide"':'')+'>'+items+'</ol></div>','']);
   }
   return chosen.map(([key,chapter,section,title,body,note],i)=>'<article class="ih-review-slide ih-review-slide-'+key+
-    '" data-review-slide="'+i+'" data-review-chapter="'+chapter+'" '+(i?'hidden':'')+
+    '" data-review-slide="'+i+'" data-review-chapter="'+esc(chapter)+'" '+(i?'hidden':'')+
     '><header><span>'+esc(customer+(key==='agenda'?'':' · '+flowLabel))+'</span><span class="ih-review-period">'+esc(currentLabel)+
     '</span></header><div class="ih-review-title"><p>'+section+'</p><h2 tabindex="-1">'+esc(title)+'</h2></div>'+
     '<div class="ih-review-body">'+body+'</div><footer><span>'+esc(note)+'</span><span>'+String(i+1).padStart(2,'0')+' / '+String(chosen.length).padStart(2,'0')+'</span></footer></article>');
@@ -9188,6 +9355,8 @@ function openCustomerReview(trigger){
       '<label class="ih-review-action">Decision or next action <textarea name="action" rows="2" maxlength="320" placeholder="Optional"></textarea></label>'+
       '<label>Owner <input name="owner" maxlength="70" placeholder="Optional"></label>'+
       '<label>Due date <input type="date" name="due"></label>'+
+      '<div class="ih-review-topic-controls" data-review-topics><div data-review-topic-list></div>'+
+      '<button type="button" class="ih-review-topic-button" data-review-add-topic>+ Add topic</button></div>'+
       '<button type="submit" class="ih-review-primary">Preview deck</button><p class="ih-review-error" role="status"></p></form>'+
       '<div id="ihReviewPresentation" hidden><div class="ih-review-deck"></div><nav class="ih-review-nav" aria-label="Slide navigation">'+
       '<button type="button" aria-label="Previous slide" title="Previous slide" data-review-back>←</button><span class="ih-review-count" aria-hidden="true"></span><output aria-live="polite" class="visually-hidden"></output><select class="ih-review-jump" aria-label="Jump to slide"></select>'+
@@ -9249,6 +9418,12 @@ function openCustomerReview(trigger){
   const group=form.querySelector('[data-review-group]');
   const list=group.querySelector('.ih-review-customer-list');
   const checklist=form.querySelector('.ih-review-checklist div');
+  const topicControls=form.querySelector('[data-review-topics]');
+  const topicList=topicControls.querySelector('[data-review-topic-list]');
+  topicList.replaceChildren();
+  topicControls.querySelector('[data-review-add-topic]').onclick=()=>addReviewTopic(topicList);
+  const syncTopics=()=>{topicControls.hidden=!checklist.querySelector('[value=closing]').checked;};
+  checklist.onchange=syncTopics;
   const slideOptions=[['cover','Cover'],['agenda','Agenda'],['summary','Summary'],['customers','Customer performance'],['product','IB / OB performance'],
     ['operations','Operations'],['import','Import lanes'],['export','Export lanes'],['parties','Shippers / consignees'],['contents','Contents'],['closing','Next actions'],['thanks','Thank you']];
   const settingsByScope=new Map();
@@ -9289,6 +9464,7 @@ function openCustomerReview(trigger){
     checklist.innerHTML=slideOptions.filter(([key])=>key!=='customers'||kind!=='single').map(([key,label])=>
       '<label><input type="checkbox" value="'+key+'" '+(checked.has(key)?'checked':'')+'><span>'+label+'</span></label>').join('');
     updateDirection();
+    syncTopics();
     error.textContent=rows.length?'':'Load shipment data in InsightHub to create a review.';
   }
   form.elements.scope.onchange=updateScope;
@@ -9371,7 +9547,12 @@ function openCustomerReview(trigger){
     }
     const model=reviewModel(rows,scope,end,data.get('mode'),keys.has('operations'),metricIds.has('revenue'),directions);
     if(!model.hasActivity){error.textContent='No shipment activity for the selected direction, customer scope, and period.';return;}
-    const slides=reviewSlides(model,keys,{action:data.get('action').trim(),owner:data.get('owner').trim(),due:data.get('due')},metrics);
+    let topics=[];
+    if(keys.has('closing')){
+      try{topics=readReviewTopics(topicList);}
+      catch(problem){error.textContent=problem.message;return;}
+    }
+    const slides=reviewSlides(model,keys,{action:data.get('action').trim(),owner:data.get('owner').trim(),due:data.get('due'),topics},metrics);
     if(!slides.length){error.textContent='The selected slides have no activity for this period. Choose another slide or period.';return;}
     error.textContent='';
     deck.innerHTML=slides.join('');bindGeo(deck,model.regions,model.priorRegions);
@@ -10647,7 +10828,8 @@ function paintNewsDesk(model){
     }
     for(const candidate of movements){
       if(stories.includes(candidate))continue;
-      if(stories.some(story=>newsOverlaps(story,candidate)))continue;
+      const represented=stories.some(story=>story.dimension===candidate.dimension);
+      if(represented&&stories.some(story=>newsOverlaps(story,candidate)))continue;
       stories.push(candidate);
     }
     newsPickup(model.laneAlertHistory,windows,stories);
@@ -10707,28 +10889,41 @@ function openNewsEvidence(index,trigger){
   }
   const model=getOverviewModel();
   const customerScoped=Boolean(model.f.customer&&model.f.customer!=='All');
+  const showParties=customerScoped||story.dimension===0;
   for(const row of model.laneAlertHistory){
     const slot=newsSlot(row.PickupDate||'',windows);
     if(slot<0||!eligible(row)||!['Billed','Non-Billed','Unbilled'].includes(row.BilledStatus)||!newsMatches(row,story))continue;
     const value=n(row.BilledStatus==='Billed'?row.Revenue:row.PossibleRevenue);
-    directions.add(row.Product);
-    if(row.Product==='IB'||row.Product==='3C')add('Shippers · '+row.Product,row.NewsShipper||(row.PartyRole==='Shipper'?row.PartyName:''),value,slot);
-    if(row.Product==='OB'||row.Product==='3C')add('Consignees · '+row.Product,row.NewsConsignee||(row.PartyRole==='Consignee'?row.PartyName:''),value,slot);
+    const direction=widgetProductCode(row);
+    directions.add(direction);
+    if(showParties){
+      if(direction==='IB'||direction==='3C')add('Shippers · '+direction,row.NewsShipper||(row.PartyRole==='Shipper'?row.PartyName:''),value,slot);
+      if(direction==='OB'||direction==='3C')add('Consignees · '+direction,row.NewsConsignee||(row.PartyRole==='Consignee'?row.PartyName:''),value,slot);
+      if(direction==='DOM'&&row.NewsShipper)add('Shippers · DOM',row.NewsShipper,value,slot);
+      if(direction==='DOM'&&row.NewsConsignee)add('Consignees · DOM',row.NewsConsignee,value,slot);
+    }else{
+      add('Customers',newsLabels(row)[0],value,slot);
+    }
     if(customerScoped&&story.dimension!==3)add('Contents',newsContents(row),value,slot);
   }
   const cells=values=>values.map(value=>'<td>'+esc(newsMoney(value))+'</td>').join('')+
     '<td>'+esc(newsMoney(values[1]-values[0],true))+'</td>';
-  const table=(label,rows)=>'<div class="ih-news-table" tabindex="0" role="region" aria-label="'+esc(label)+'"><table><thead><tr>'+
+  const maxRows=10;
+  const table=(label,rows,caption='')=>'<div class="ih-news-table" tabindex="0" role="region" aria-label="'+esc(label)+'"><table>'+
+    (caption?'<caption>'+esc(caption)+'</caption>':'')+'<thead><tr>'+
     '<th scope="col">'+esc(label)+'</th><th scope="col">Prior</th><th scope="col">Current</th><th scope="col">Change</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
-  const order=['Shippers · IB','Consignees · OB','Shippers · 3C','Consignees · 3C','Contents'];
+  const order=['Customers','Shippers · IB','Consignees · OB','Shippers · 3C','Consignees · 3C','Shippers · DOM','Consignees · DOM','Contents'];
   q('ihNewsEvidenceBody').innerHTML=table('Commercial revenue','<tr><th scope="row">Billed + estimated additional</th>'+cells(story.total)+'</tr>')+
     order.filter(label=>facets.has(label)).map(label=>{
       const delta=item=>item.amounts[1]-item.amounts[0];
-      const items=[...facets.get(label).values()].filter(item=>Math.abs(delta(item))>1e-8).sort((a,b)=>
-        Math.sign(story.change)*(delta(b)-delta(a))||a.name.localeCompare(b.name));
+      const items=[...facets.get(label).values()].filter(item=>item.amounts.some(amount=>Math.abs(amount)>1e-8)).sort((a,b)=>
+        Math.abs(delta(b))-Math.abs(delta(a))||a.name.localeCompare(b.name));
       const title=directions.size===1?label.split(' · ')[0]:label;
-      return items.length?'<h3>'+esc(title)+'</h3>'+table(title,items.map(item=>
-        '<tr><th scope="row">'+esc(item.name)+'</th>'+cells(item.amounts)+'</tr>').join('')):'';
+      if(!items.length)return '';
+      const caption=items.length>maxRows?'Showing '+maxRows+' of '+items.length+' · Headline includes all contributors':'';
+      const rows=items.slice(0,maxRows).map(item=>
+        '<tr><th scope="row">'+esc(item.name)+'</th>'+cells(item.amounts)+'</tr>').join('');
+      return '<h3>'+esc(title)+'</h3>'+table(title,rows,caption);
     }).join('');
   modal('ihNewsEvidence',trigger);
 }
@@ -12822,6 +13017,36 @@ body.ih-clean-ready #ws-pickup button:is(.bg-green-600,.bg-green-700) {
 #ihCustomerReview .ih-review-agenda li small {flex:none;color:#9c1922;font-size:14px;font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:.06em}
 #ihCustomerReview .ih-review-nav [data-review-pdf] {border-color:#b19462}
 .ih-review-print-frame {position:fixed;inset:auto 0 0 auto;width:1px;height:1px;border:0;opacity:0;pointer-events:none}
+</style><style id="ih-review-topics">#ihCustomerReview .ih-review-topic-controls{grid-column:1/-1}
+#ihCustomerReview .ih-review-topic-controls [hidden]{display:none}
+#ihCustomerReview .ih-review-topic{margin-bottom:16px!important}
+#ihCustomerReview .ih-review-topic-heading,#ihCustomerReview .ih-review-action-row{
+ display:grid;grid-template-columns:minmax(0,2fr) minmax(95px,1fr) auto;gap:10px 18px;align-items:end;margin-bottom:10px
+}
+#ihCustomerReview .ih-review-action-row{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(130px,1fr) minmax(110px,1fr) auto}
+#ihCustomerReview .ih-review-topic label{font-size:13px}
+#ihCustomerReview .ih-review-topic small{font-weight:450;color:#56544b}
+#ihCustomerReview .ih-review-topic textarea{width:100%;resize:vertical}
+#ihCustomerReview .ih-review-topic-button{border:0;background:none;color:#6a4d09;padding:8px 2px;font:650 13px/1.25 system-ui;cursor:pointer}
+#ihCustomerReview .ih-review-topic-button:hover{text-decoration:underline}
+#ihCustomerReview .ih-review-topic-button:focus-visible{outline:2px solid #946c17;outline-offset:2px}
+#ihCustomerReview [data-review-add-topic]{border-top:1px solid #d7d7d0;text-align:left;width:100%}
+#ihCustomerReview [class*="ih-review-slide-closing-topic-"] .ih-review-title h2{overflow-wrap:anywhere}
+#ihCustomerReview .ih-review-topic-table table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font:17px/1.2 system-ui}
+#ihCustomerReview .ih-review-topic-table :is(th,td){
+ text-align:left;white-space:normal;overflow:visible;overflow-wrap:anywhere;vertical-align:top;padding:10px 13px;border-bottom:1px solid var(--edge)
+}
+#ihCustomerReview .ih-review-topic-table thead th{border-bottom:2px solid #c99b1d;background:#f6efd8;color:#302b1c}
+#ihCustomerReview .ih-review-topic-table tbody th{font-weight:650}
+#ihCustomerReview .ih-review-topic-table tr th:first-child{width:auto}
+#ihCustomerReview .ih-review-topic-actions tr th:first-child{width:47%}
+#ihCustomerReview .ih-review-topic-list{margin:0;padding:0;list-style:none;border-top:2px solid #c99b1d}
+#ihCustomerReview .ih-review-topic-list li{position:relative;padding:11px 12px 11px 25px;border-bottom:1px solid var(--edge);font:20px/1.25 system-ui;overflow-wrap:anywhere}
+#ihCustomerReview .ih-review-topic-list li::before{content:'';position:absolute;left:4px;top:20px;width:6px;height:6px;background:#9e7307}
+@media(max-width:620px){
+ #ihCustomerReview .ih-review-topic-heading,#ihCustomerReview .ih-review-action-row{grid-template-columns:1fr 1fr}
+ #ihCustomerReview .ih-review-action-row label:first-child{grid-column:1/-1}
+}
 </style><script type="text/plain" id="ih-review-pdf-layout">@page {size:13.333333in 7.5in;margin:0}
 html:has(body.ih-review-pdf),html body.ih-review-pdf {
   margin:0!important;padding:0!important;width:1280px!important;height:auto!important;
@@ -13282,6 +13507,7 @@ body.ih-clean-ready #ihNextOverview .ih-newshead p {display:block!important;marg
 #ihNewsEvidenceBody h3 {margin:16px 0 5px;font-size:15px;font-weight:700}
 #ihNewsEvidence .ih-news-table {overflow:auto;border:1px solid var(--edition-edge);border-radius:7px}
 #ihNewsEvidence table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:12px}
+#ihNewsEvidence caption {padding:7px 10px;text-align:left;color:var(--edition-muted);border-bottom:1px solid var(--edition-edge)}
 #ihNewsEvidence th,#ihNewsEvidence td {border-bottom:1px solid var(--edition-edge);padding:8px 10px;text-align:right;white-space:nowrap}
 #ihNewsEvidence th:first-child {text-align:left}
 @media(max-width:740px) {
